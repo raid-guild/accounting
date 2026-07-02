@@ -37,6 +37,7 @@ const accountingLinks: NavLink[] = [
 ];
 
 const daoLinks: NavLink[] = [
+  { href: "/portfolio", label: "Portfolio" },
   { href: "/proposals", label: "Proposals" },
   { href: "/membership", label: "Membership" },
 ];

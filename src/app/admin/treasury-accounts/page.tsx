@@ -15,6 +15,7 @@ import type { ReactNode } from "react";
 
 import { AppHeader } from "@/components/app-header";
 import { CopyableAddress } from "@/components/copyable-address";
+import { DashboardBackLink } from "@/components/dashboard-back-link";
 import { Button } from "@/components/ui/button";
 import { getAuthSession, serializeSession } from "@/lib/auth/session";
 import { getTreasuryBalanceSnapshot } from "@/lib/treasury/balances";
@@ -605,6 +606,8 @@ export default async function TreasuryAccountsPage({
       <AppHeader initialSession={sessionState} />
 
       <section className="container-custom grid gap-8 py-8 md:py-12">
+        <DashboardBackLink />
+
         <AccountLauncher canManage={canManage} />
         <AccountRankingTable
           accounts={[...activeAccounts, ...archivedAccounts]}

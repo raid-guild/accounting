@@ -1,7 +1,8 @@
-import { ArrowLeft, Download, Eye } from "lucide-react";
+import { Download, Eye } from "lucide-react";
 import Link from "next/link";
 
 import { AppHeader } from "@/components/app-header";
+import { DashboardBackLink } from "@/components/dashboard-back-link";
 import { getAuthSession, serializeSession } from "@/lib/auth/session";
 import { isQuarterExportReady } from "@/lib/quarter-export-readiness";
 import { listQuarterReportingPeriods } from "@/lib/quarters";
@@ -59,13 +60,7 @@ export default async function ReportsPage() {
       <AppHeader initialSession={session} />
 
       <section className="container-custom grid gap-6 py-8 md:py-12">
-        <Link
-          href="/"
-          className="inline-flex h-8 w-fit shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-sm font-medium text-foreground transition-all hover:bg-muted"
-        >
-          <ArrowLeft data-icon="inline-start" />
-          Dashboard
-        </Link>
+        <DashboardBackLink />
 
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>

@@ -17,6 +17,7 @@ import {
 } from "@/app/admin/quarters/actions";
 import { PublishQuarterConfirmation } from "@/app/admin/quarters/publish-quarter-confirmation";
 import { AppHeader } from "@/components/app-header";
+import { DashboardBackLink } from "@/components/dashboard-back-link";
 import { QuarterWorkflowProgress } from "@/components/quarters/quarter-workflow-progress";
 import { Button } from "@/components/ui/button";
 import { getAuthSession, serializeSession } from "@/lib/auth/session";
@@ -351,6 +352,8 @@ export default async function QuartersPage() {
       <AppHeader initialSession={sessionState} />
 
       <section className="container-custom grid gap-8 py-8 md:py-12">
+        <DashboardBackLink />
+
         {canManage && !q1Exists ? (
           <section className="rounded-lg border border-border bg-card p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-4">

@@ -13,6 +13,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { AppHeader } from "@/components/app-header";
 import { CopyableAddress } from "@/components/copyable-address";
+import { DashboardBackLink } from "@/components/dashboard-back-link";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { ledgerEntries } from "@/db/schema";
@@ -638,6 +639,8 @@ export default async function ProvidersPage({
       <AppHeader initialSession={sessionState} />
 
       <section className="container-custom grid gap-8 py-8 md:py-12">
+        <DashboardBackLink />
+
         <ProviderLauncher canManage={canManage} />
         <ProviderRankingTable
           emptyLabel="No service providers yet."
