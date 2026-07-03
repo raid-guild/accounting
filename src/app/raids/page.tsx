@@ -19,6 +19,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { AppHeader } from "@/components/app-header";
 import { CopyableAddress } from "@/components/copyable-address";
+import { DashboardBackLink } from "@/components/dashboard-back-link";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { ledgerEntries, quarters } from "@/db/schema";
@@ -1728,6 +1729,8 @@ export default async function RaidsPage({
       <AppHeader initialSession={sessionState} />
 
       <section className="container-custom grid gap-8 py-8 md:py-12">
+        <DashboardBackLink />
+
         {canManageRaidAccounting ? <FlowLauncher /> : null}
         <TopClientsTable
           canOpenDetails={canManageRaidAccounting}

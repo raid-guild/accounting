@@ -223,6 +223,10 @@
     @apply mx-auto box-border w-full max-w-7xl px-3 sm:px-6 lg:px-8;
   }
 
+  .container-custom:is(.grid, .flex) > * {
+    min-width: 0;
+  }
+
   .type-label {
     @apply text-xs font-semibold tracking-normal;
   }
@@ -254,7 +258,7 @@
   }
 
   .mobile-card-table tr {
-    @apply grid gap-2 rounded-md border border-border bg-background p-3 md:table-row md:rounded-none md:border-0 md:bg-transparent md:p-0;
+    @apply grid gap-1.5 rounded-md border border-border bg-background p-3 md:table-row md:rounded-none md:border-0 md:bg-transparent md:p-0;
   }
 
   .mobile-card-table tbody tr {
@@ -271,7 +275,7 @@
   }
 
   .mobile-card-table td {
-    @apply grid min-w-0 grid-cols-[7.5rem_minmax(0,1fr)] gap-3 py-0 text-right md:table-cell md:text-left;
+    @apply grid min-w-0 grid-cols-[6.25rem_minmax(0,1fr)] gap-2 py-0 text-right leading-snug md:table-cell md:text-left md:leading-normal;
 
     overflow-wrap: anywhere;
   }
@@ -293,6 +297,14 @@
     @apply sr-only;
   }
 
+  .mobile-card-table td.p-0 {
+    @apply md:p-0;
+  }
+
+  .mobile-card-table td > a.block {
+    @apply px-0 py-0 md:px-4 md:py-3;
+  }
+
   .mobile-card-table-lg {
     @apply w-full text-left text-sm;
   }
@@ -306,7 +318,7 @@
   }
 
   .mobile-card-table-lg tr {
-    @apply grid gap-2 rounded-md border border-border bg-background p-3 lg:table-row lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0;
+    @apply grid gap-1.5 rounded-md border border-border bg-background p-3 lg:table-row lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0;
   }
 
   .mobile-card-table-lg tbody tr {
@@ -323,7 +335,7 @@
   }
 
   .mobile-card-table-lg td {
-    @apply grid min-w-0 grid-cols-[7.5rem_minmax(0,1fr)] gap-3 py-0 text-right lg:table-cell lg:text-left;
+    @apply grid min-w-0 grid-cols-[6.25rem_minmax(0,1fr)] gap-2 py-0 text-right leading-snug lg:table-cell lg:text-left lg:leading-normal;
 
     overflow-wrap: anywhere;
   }
@@ -348,5 +360,18 @@
 
   .mobile-card-table-lg td[data-full="true"]::before {
     @apply sr-only;
+  }
+
+  .mobile-card-table-lg td.p-0 {
+    @apply lg:p-0;
+  }
+
+  .mobile-card-table-lg td > a.block {
+    @apply px-0 py-0 lg:px-4 lg:py-3;
+  }
+
+  .portfolio-asset-table td,
+  .portfolio-asset-table th {
+    @apply lg:py-2;
   }
 }

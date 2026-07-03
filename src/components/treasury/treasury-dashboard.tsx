@@ -1,6 +1,6 @@
 "use client";
 
-import { Coins, FileSpreadsheet, WalletCards } from "lucide-react";
+import { Coins, FileSpreadsheet, PieChart, WalletCards } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
@@ -250,6 +250,13 @@ export function TreasuryDashboard({
                     Updated just now
                   </p>
                 ) : null}
+                <Link
+                  href="/portfolio"
+                  className="mt-5 inline-flex h-9 w-fit items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3 text-sm font-medium transition-all hover:bg-muted"
+                >
+                  <PieChart data-icon="inline-start" />
+                  View Portfolio
+                </Link>
               </div>
               <SyncStatusBadge
                 isRefreshing={isRefreshing}

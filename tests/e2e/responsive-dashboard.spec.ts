@@ -10,6 +10,7 @@ const routeChecks: {
 }[] = [
   { marker: /RaidGuild accounting/i, path: "/", screenshot: true },
   { marker: /Current Treasury Balance/i, path: "/", role: "member", screenshot: true },
+  { marker: /Treasury portfolio/i, path: "/portfolio", role: "member", screenshot: true },
   { marker: /Quarter Reports|Member access required/i, path: "/reports", role: "member" },
   { marker: /Proposal-linked money movement/i, path: "/proposals", role: "member", screenshot: true },
   { marker: /Joins, dues, and ragequits/i, path: "/membership", role: "member", screenshot: true },
@@ -305,6 +306,25 @@ test.describe("responsive local data details", () => {
     await page.screenshot({
       fullPage: true,
       path: test.info().outputPath("edge-350-quarter-transactions.png"),
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  test("portfolio has no overflow at 350px", async ({ page }) => {
+    const errors = collectConsoleErrors(page);
+
+    await page.setViewportSize({ height: 900, width: 350 });
+    await setRole(page, "member");
+    await page.goto("/portfolio");
+
+    await expect(page.getByRole("heading", { name: /treasury portfolio/i })).toBeVisible();
+    await expectNoNextErrorOverlay(page);
+    await expectNoHorizontalOverflow(page);
+
+    await page.screenshot({
+      fullPage: true,
+      path: test.info().outputPath("edge-350-portfolio.png"),
     });
 
     expect(errors).toEqual([]);

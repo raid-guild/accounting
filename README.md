@@ -2,7 +2,43 @@
 
 Wallet-gated accounting dashboard for RaidGuild treasury reporting.
 
-The project plan and product specification live in [PROJECT_SPEC.md](./PROJECT_SPEC.md).
+## Product Scope
+
+RaidGuild Accounting links treasury holdings, manually entered accounting
+activity, DAO proposal data, RIPs, and imported reporting data into member-facing
+quarterly and annual financial reports.
+
+The app uses cash-basis accounting: money counts when it moves. Taxable raid
+revenue is gross client revenue, with spoils tracked as 10% of gross raid
+revenue and subcontractor payouts tracked as expenses for P&L and raid
+accounting.
+
+Treasury portfolio views are read-only and focus on current holdings, asset
+allocation, account breakdowns, sync freshness, and stablecoin rebalancing
+guidance. Stablecoin allocation targets 25% stables and 75% other assets, with a
+5 percentage point tolerance.
+
+## Architecture
+
+- Next.js App Router renders the wallet-gated dashboard.
+- Drizzle ORM models accounting records, treasury accounts, balance snapshots,
+  quarter workflow state, audit records, and entity/address book records.
+- Treasury balance snapshots are synced from environment-configured accounts and
+  cached for member-visible reads.
+- Published quarter reports and exports are member-visible. Draft,
+  ready-for-review, reopened, and administrative accounting workflows remain
+  restricted to the appropriate roles.
+- Sensitive configuration and real financial data are environment-driven. The
+  public repo must not hardcode treasury addresses, DAO addresses, RPC URLs, API
+  keys, bank data, or classified accounting records.
+
+## Permissions
+
+- Member access is wallet-gated through SIWE and current RaidGuild DAO shares.
+- Admin/write access is derived from Angry Dwarf Hat ownership.
+- Cleric access is database-managed by admins and is limited to raid-oriented
+  accounting workflows.
+- Portfolio and published report views are read-only for authorized users.
 
 ## Getting Started
 

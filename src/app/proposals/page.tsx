@@ -2,6 +2,7 @@ import { ArrowLeft, ExternalLink } from "lucide-react";
 import Link from "next/link";
 
 import { AppHeader } from "@/components/app-header";
+import { DashboardBackLink } from "@/components/dashboard-back-link";
 import { getAuthSession, serializeSession } from "@/lib/auth/session";
 import {
   listProposalActivity,
@@ -190,8 +191,10 @@ export default async function ProposalsPage() {
     <main className="min-h-screen bg-background text-foreground">
       <AppHeader initialSession={session} />
 
-      <section className="container-custom py-8 md:py-12">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <section className="container-custom grid gap-6 py-8 md:py-12">
+        <DashboardBackLink />
+
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="type-label-sm text-muted-foreground">
               Synced Proposal Links

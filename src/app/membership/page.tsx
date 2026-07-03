@@ -8,6 +8,7 @@ import Link from "next/link";
 
 import { AppHeader } from "@/components/app-header";
 import { CopyableAddress } from "@/components/copyable-address";
+import { DashboardBackLink } from "@/components/dashboard-back-link";
 import { grantClericRole, revokeClericRole } from "@/app/membership/actions";
 import { getAuthSession, serializeSession } from "@/lib/auth/session";
 import { listClericRoles, type ClericRoleRow } from "@/lib/cleric-roles";
@@ -482,6 +483,8 @@ export default async function MembershipPage({
       <AppHeader initialSession={session} />
 
       <section className="container-custom grid gap-8 py-8 md:py-12">
+        <DashboardBackLink />
+
         {canManageClerics ? (
           <ClericAccessSection
             clericRoles={clericRoles}

@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 
 import { createRip, deleteRip, updateRip } from "@/app/rips/actions";
 import { AppHeader } from "@/components/app-header";
+import { DashboardBackLink } from "@/components/dashboard-back-link";
 import { Button } from "@/components/ui/button";
 import { getAuthSession, serializeSession } from "@/lib/auth/session";
 import { listRipsWithTotals, type RipView } from "@/lib/rips";
@@ -362,8 +363,10 @@ export default async function RipsPage({
     <main className="min-h-screen bg-background text-foreground">
       <AppHeader initialSession={session} />
 
-      <section className="container-custom py-8 md:py-12">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <section className="container-custom grid gap-6 py-8 md:py-12">
+        <DashboardBackLink />
+
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="type-label-sm text-muted-foreground">
               Member-created records
@@ -378,32 +381,32 @@ export default async function RipsPage({
         </div>
 
         {query.created === "1" ? (
-          <div className="mb-5 rounded-lg border border-emerald-600/20 bg-emerald-600/10 p-4 text-sm font-medium text-emerald-800">
+          <div className="rounded-lg border border-emerald-600/20 bg-emerald-600/10 p-4 text-sm font-medium text-emerald-800">
             RIP added.
           </div>
         ) : null}
         {query.updated === "1" ? (
-          <div className="mb-5 rounded-lg border border-emerald-600/20 bg-emerald-600/10 p-4 text-sm font-medium text-emerald-800">
+          <div className="rounded-lg border border-emerald-600/20 bg-emerald-600/10 p-4 text-sm font-medium text-emerald-800">
             RIP updated.
           </div>
         ) : null}
         {query.deleted === "1" ? (
-          <div className="mb-5 rounded-lg border border-emerald-600/20 bg-emerald-600/10 p-4 text-sm font-medium text-emerald-800">
+          <div className="rounded-lg border border-emerald-600/20 bg-emerald-600/10 p-4 text-sm font-medium text-emerald-800">
             RIP deleted.
           </div>
         ) : null}
         {query.error === "invalid" ? (
-          <div className="mb-5 rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm font-medium text-destructive">
+          <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm font-medium text-destructive">
             Add a title and a valid RIP URL.
           </div>
         ) : null}
         {query.error === "linked" ? (
-          <div className="mb-5 rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm font-medium text-destructive">
+          <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm font-medium text-destructive">
             RIPs with linked ledger entries cannot be deleted.
           </div>
         ) : null}
         {query.error === "missing" ? (
-          <div className="mb-5 rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm font-medium text-destructive">
+          <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm font-medium text-destructive">
             RIP not found.
           </div>
         ) : null}
