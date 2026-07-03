@@ -17,6 +17,7 @@ import {
   createFailedTreasuryBalanceSnapshot,
   getTreasuryBalanceSnapshot,
 } from "@/lib/treasury/balances";
+import { formatCurrency, formatPercent } from "@/lib/portfolio/formatters";
 import type {
   TreasuryAssetBalance,
   TreasuryBalanceSnapshot,
@@ -43,6 +44,7 @@ type AllocationRow = {
 };
 
 type AllocationSummary = {
+  isUnavailable: boolean;
   isOutOfRange: boolean;
   lowerBound: number;
   otherUsd: number;
@@ -60,27 +62,11 @@ type AccountRow = TreasuryBalanceSnapshot["accounts"][number] & {
   totalUsdNumber: number;
 };
 
-function formatCurrency(value: number) {
-  return new Intl.NumberFormat("en-US", {
-    currency: "USD",
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 2,
-    style: "currency",
-  }).format(value);
-}
-
 function formatNumber(value: string) {
   return new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 6,
     minimumFractionDigits: 2,
   }).format(Number(value));
-}
-
-function formatPercent(value: number) {
-  return new Intl.NumberFormat("en-US", {
-    maximumFractionDigits: 1,
-    minimumFractionDigits: 1,
-  }).format(value);
 }
 
 function formatTimestamp(value: string | null) {
@@ -122,14 +108,15 @@ function getAllocationSummary(
   const targetStableUsd = safeTotalUsd * (TARGET_STABLE_PERCENT / 100);
   const lowerBound = TARGET_STABLE_PERCENT - STABLE_TOLERANCE_PERCENT;
   const upperBound = TARGET_STABLE_PERCENT + STABLE_TOLERANCE_PERCENT;
+  const isUnavailable = safeTotalUsd === 0;
   const isOutOfRange =
-    safeTotalUsd > 0 &&
+    !isUnavailable &&
     (stablePercent < lowerBound || stablePercent > upperBound);
   const rebalanceAmountUsd = Math.abs(safeStableUsd - targetStableUsd);
   let rebalanceCopy =
     "Stable allocation is within tolerance. No rebalance is suggested.";
 
-  if (safeTotalUsd === 0) {
+  if (isUnavailable) {
     rebalanceCopy = "Portfolio value is unavailable until balances sync.";
   } else if (stablePercent > upperBound) {
     rebalanceCopy = `Buy ${formatCurrency(
@@ -142,6 +129,7 @@ function getAllocationSummary(
   }
 
   return {
+    isUnavailable,
     isOutOfRange,
     lowerBound,
     otherUsd,
@@ -228,21 +216,28 @@ function AccessRequired({
 }
 
 function AllocationFlag({ summary }: { summary: AllocationSummary }) {
-  const Icon = summary.isOutOfRange ? AlertTriangle : CheckCircle2;
+  const Icon =
+    summary.isUnavailable || summary.isOutOfRange
+      ? AlertTriangle
+      : CheckCircle2;
 
   return (
     <section
       className={`rounded-lg border p-5 shadow-sm ${
-        summary.isOutOfRange
-          ? "border-primary/35 bg-primary/10"
-          : "border-emerald-600/25 bg-emerald-600/10"
+        summary.isUnavailable
+          ? "border-border bg-card"
+          : summary.isOutOfRange
+            ? "border-primary/35 bg-primary/10"
+            : "border-emerald-600/25 bg-emerald-600/10"
       }`}
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 items-start gap-3">
           <span
             className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${
-              summary.isOutOfRange
+              summary.isUnavailable
+                ? "bg-muted text-muted-foreground"
+                : summary.isOutOfRange
                 ? "bg-primary text-primary-foreground"
                 : "bg-emerald-700 text-white"
             }`}
@@ -254,22 +249,31 @@ function AllocationFlag({ summary }: { summary: AllocationSummary }) {
               Stable Allocation
             </p>
             <h2 className="mt-1 text-2xl font-semibold">
-              {formatPercent(summary.stablePercent)}% stables
+              {summary.isUnavailable
+                ? "Allocation unavailable"
+                : `${formatPercent(summary.stablePercent)}% stables`}
             </h2>
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-              Target is {TARGET_STABLE_PERCENT}% stables with an acceptable{" "}
-              {summary.lowerBound}% - {summary.upperBound}% range.
+              {summary.isUnavailable
+                ? summary.rebalanceCopy
+                : `Target is ${TARGET_STABLE_PERCENT}% stables with an acceptable ${summary.lowerBound}% - ${summary.upperBound}% range.`}
             </p>
           </div>
         </div>
         <span
           className={`rounded-md border px-3 py-1.5 text-sm font-medium ${
-            summary.isOutOfRange
+            summary.isUnavailable
+              ? "border-border bg-background text-muted-foreground"
+              : summary.isOutOfRange
               ? "border-primary/30 bg-card text-primary"
               : "border-emerald-700/25 bg-card text-emerald-800"
           }`}
         >
-          {summary.isOutOfRange ? "Rebalance flagged" : "Within tolerance"}
+          {summary.isUnavailable
+            ? "Unavailable"
+            : summary.isOutOfRange
+              ? "Rebalance flagged"
+              : "Within tolerance"}
         </span>
       </div>
     </section>

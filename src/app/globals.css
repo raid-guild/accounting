@@ -223,7 +223,7 @@
     @apply mx-auto box-border w-full max-w-7xl px-3 sm:px-6 lg:px-8;
   }
 
-  .container-custom > * {
+  .container-custom:is(.grid, .flex) > * {
     min-width: 0;
   }
 
@@ -297,8 +297,12 @@
     @apply sr-only;
   }
 
+  .mobile-card-table td.p-0 {
+    @apply md:p-0;
+  }
+
   .mobile-card-table td > a.block {
-    @apply px-0 py-0 md:px-3 md:py-3;
+    @apply px-0 py-0 md:px-4 md:py-3;
   }
 
   .mobile-card-table-lg {
@@ -358,8 +362,12 @@
     @apply sr-only;
   }
 
+  .mobile-card-table-lg td.p-0 {
+    @apply lg:p-0;
+  }
+
   .mobile-card-table-lg td > a.block {
-    @apply px-0 py-0 lg:px-3 lg:py-3;
+    @apply px-0 py-0 lg:px-4 lg:py-3;
   }
 
   .portfolio-asset-table td,

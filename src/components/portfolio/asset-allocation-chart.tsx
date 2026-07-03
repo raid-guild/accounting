@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { PieChart } from "lucide-react";
 
+import { formatCurrency, formatPercent } from "@/lib/portfolio/formatters";
+
 export type AssetAllocationChartRow = {
   color: string;
   name: string;
@@ -17,22 +19,6 @@ type TooltipState = {
   y: number;
 };
 
-function formatCurrency(value: number) {
-  return new Intl.NumberFormat("en-US", {
-    currency: "USD",
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 2,
-    style: "currency",
-  }).format(value);
-}
-
-function formatPercent(value: number) {
-  return new Intl.NumberFormat("en-US", {
-    maximumFractionDigits: 1,
-    minimumFractionDigits: 1,
-  }).format(value);
-}
-
 function getPiePoint({
   angle,
   radius,
@@ -46,6 +32,10 @@ function getPiePoint({
     x: 100 + radius * Math.cos(radians),
     y: 100 + radius * Math.sin(radians),
   };
+}
+
+function formatCoordinate(value: number) {
+  return Number(value.toFixed(6)).toString();
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -65,8 +55,10 @@ function getPieSlicePath({
 
   return [
     "M 100 100",
-    `L ${start.x} ${start.y}`,
-    `A 92 92 0 ${largeArcFlag} 1 ${end.x} ${end.y}`,
+    `L ${formatCoordinate(start.x)} ${formatCoordinate(start.y)}`,
+    `A 92 92 0 ${largeArcFlag} 1 ${formatCoordinate(
+      end.x,
+    )} ${formatCoordinate(end.y)}`,
     "Z",
   ].join(" ");
 }
@@ -102,7 +94,25 @@ export function AssetAllocationChart({
 }) {
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const visibleRows = rows.filter((row) => row.usdValue > 0);
-  let cursor = 0;
+  const slices = visibleRows.reduce<{
+    cursor: number;
+    items: {
+      endAngle: number;
+      row: AssetAllocationChartRow;
+      startAngle: number;
+    }[];
+  }>(
+    (accumulator, row) => {
+      const startAngle = accumulator.cursor;
+      const endAngle = startAngle + row.percent * 3.6;
+
+      return {
+        cursor: endAngle,
+        items: [...accumulator.items, { endAngle, row, startAngle }],
+      };
+    },
+    { cursor: 0, items: [] },
+  ).items;
 
   return (
     <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
@@ -123,14 +133,11 @@ export function AssetAllocationChart({
             aria-label="Pie chart of treasury asset allocation"
           >
             {visibleRows.length > 0 ? (
-              visibleRows.map((row) => {
-                const startAngle = cursor;
-                const endAngle = cursor + row.percent * 3.6;
+              slices.map(({ endAngle, row, startAngle }) => {
                 const nextTooltip = getTooltipPosition({
                   endAngle,
                   startAngle,
                 });
-                cursor = endAngle;
                 const sharedProps = {
                   "aria-label": getAssetTooltip(row),
                   className:
@@ -196,30 +203,36 @@ export function AssetAllocationChart({
         </div>
 
         <div className="grid gap-3">
-          {rows.map((row) => (
-            <div
-              key={row.symbol}
-              className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 text-sm"
-            >
-              <span
-                className="size-3 rounded-full"
-                style={{ backgroundColor: row.color }}
-                aria-hidden="true"
-              />
-              <div className="min-w-0">
-                <p className="truncate font-medium">{row.symbol}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {row.name}
-                </p>
+          {visibleRows.length > 0 ? (
+            visibleRows.map((row) => (
+              <div
+                key={row.symbol}
+                className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 text-sm"
+              >
+                <span
+                  className="size-3 rounded-full"
+                  style={{ backgroundColor: row.color }}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{row.symbol}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {row.name}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="font-semibold">{formatPercent(row.percent)}%</p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatCurrency(row.usdValue)}
+                  </p>
+                </div>
               </div>
-              <div className="text-right">
-                <p className="font-semibold">{formatPercent(row.percent)}%</p>
-                <p className="text-xs text-muted-foreground">
-                  {formatCurrency(row.usdValue)}
-                </p>
-              </div>
-            </div>
-          ))}
+            ))
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No allocation data yet.
+            </p>
+          )}
         </div>
       </div>
     </section>
