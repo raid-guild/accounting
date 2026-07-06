@@ -18,6 +18,9 @@ allocation, account breakdowns, sync freshness, and stablecoin rebalancing
 guidance. Stablecoin allocation targets 25% stables and 75% other assets, with a
 5 percentage point tolerance.
 
+Hat Steward views show mapped role Safes, link each Safe to its Hats Protocol
+role, and display active incoming Superfluid streams projected by quarter.
+
 ## Architecture
 
 - Next.js App Router renders the wallet-gated dashboard.
@@ -25,6 +28,8 @@ guidance. Stablecoin allocation targets 25% stables and 75% other assets, with a
   quarter workflow state, audit records, and entity/address book records.
 - Treasury balance snapshots are synced from environment-configured accounts and
   cached for member-visible reads.
+- Hat Steward role Safe mappings are stored in Postgres. Admins choose Hats from
+  the configured Hats tree and enter the Safe address for each steward role.
 - Published quarter reports and exports are member-visible. Draft,
   ready-for-review, reopened, and administrative accounting workflows remain
   restricted to the appropriate roles.
@@ -145,6 +150,8 @@ The app targets Neon in production. At runtime it uses Neon HTTP for Neon URLs a
 RaidGuild member access is checked with `DAO_SHARE_TOKEN_ADDRESS`, the DAOhaus/Baal ERC-20 shares token. `DAO_SHARE_THRESHOLD` is written as a human share amount such as `100`.
 `HATS_CONTRACT_ADDRESS` is the Hats Protocol contract address used for hats-based permissions, formatted as a `0x`-prefixed EVM address. Use the deployed Hats contract for the target network, or a local test contract address for local chain testing.
 `ANGRY_DWARF_HAT_ID` can be provided as a decimal or hex string and requires `HATS_CONTRACT_ADDRESS` to function.
+`HATS_SUBGRAPH_URL` enables the Hat Stewards admin picker. `HATS_SUBGRAPH_AUTH_TOKEN` is optional and is sent as an `Authorization: Bearer ...` header for private or API-keyed subgraphs. `HAT_STEWARDS_TREE_ID` defaults to `92` for the RaidGuild tree, and `HAT_STEWARDS_CHAIN_ID` defaults to `100` for Gnosis. `HATS_IPFS_GATEWAY_URL` defaults to `https://ipfs.io/ipfs` and is used to resolve Hat metadata names for the admin picker.
+`SUPERFLUID_SUBGRAPH_URL` defaults to Superfluid's public Gnosis endpoint and powers Hat Steward incoming stream totals.
 
 `ENCRYPTION_KEY` must be a base64-encoded 32-byte key. Multiple-key rotation requires stable `key-id:base64-key` entries. To generate a local development key:
 
