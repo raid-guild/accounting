@@ -352,6 +352,29 @@ export const treasuryAccounts = pgTable(
   ],
 );
 
+export const hatStewardRoleSafes = pgTable(
+  "hat_steward_role_safes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hatId: text("hat_id").notNull(),
+    hatPrettyId: text("hat_pretty_id").notNull(),
+    hatLabel: text("hat_label").notNull(),
+    safeAddress: text("safe_address").notNull(),
+    chainId: integer("chain_id").default(100).notNull(),
+    notes: text("notes"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("hat_steward_role_safes_hat_id_unique").on(table.hatId),
+    index("hat_steward_role_safes_safe_idx").on(
+      table.chainId,
+      sql`lower(${table.safeAddress})`,
+    ),
+    index("hat_steward_role_safes_archived_at_idx").on(table.archivedAt),
+  ],
+);
+
 export const treasuryBalanceSnapshots = pgTable(
   "treasury_balance_snapshots",
   {

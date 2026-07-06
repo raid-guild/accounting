@@ -11,6 +11,8 @@ const routeChecks: {
   { marker: /RaidGuild accounting/i, path: "/", screenshot: true },
   { marker: /Current Treasury Balance/i, path: "/", role: "member", screenshot: true },
   { marker: /Treasury portfolio/i, path: "/portfolio", role: "member", screenshot: true },
+  { marker: /Hat Stewards/i, path: "/hat-stewards", role: "member", screenshot: true },
+  { marker: /Role Safe mappings/i, path: "/hat-stewards", role: "admin" },
   { marker: /Quarter Reports|Member access required/i, path: "/reports", role: "member" },
   { marker: /Proposal-linked money movement/i, path: "/proposals", role: "member", screenshot: true },
   { marker: /Joins, dues, and ragequits/i, path: "/membership", role: "member", screenshot: true },

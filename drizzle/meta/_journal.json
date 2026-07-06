@@ -141,6 +141,13 @@
       "when": 1782756454663,
       "tag": "0019_magenta_deathbird",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1783301301037,
+      "tag": "0020_medical_mysterio",
+      "breakpoints": true
     }
   ]
 }
