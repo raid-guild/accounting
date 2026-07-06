@@ -290,7 +290,7 @@ export async function listHatOptions(): Promise<HatOptionsResult> {
     treeHats,
     METADATA_FETCH_CONCURRENCY,
     async (hat) => {
-      const prettyId = getDecimalPrettyId(hat.id);
+      const prettyId = hat.prettyId || getDecimalPrettyId(hat.id);
 
       return {
         currentSupply: Number(hat.currentSupply),

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { gnosis } from "viem/chains";
 
 import { getDb } from "@/db";
@@ -18,7 +18,7 @@ import {
 const HAT_STEWARDS_PATH = "/hat-stewards";
 
 export type HatStewardRoleSafeFormState = {
-  field?: "safeAddress";
+  field?: "hatId" | "safeAddress";
   message: string;
 };
 
@@ -45,7 +45,9 @@ async function getSelectedHat(hatId: string) {
     throw new Error("Hats list is unavailable");
   }
 
-  const hat = hats.hats.find((option) => option.prettyId === hatId);
+  const hat = hats.hats.find(
+    (option) => option.id === hatId || option.prettyId === hatId,
+  );
 
   if (!hat) {
     throw new Error("Selected hat was not found in the RaidGuild tree");
@@ -61,7 +63,7 @@ async function getHatFromForm(formData: FormData) {
     const hat = await getSelectedHat(hatId);
 
     return {
-      id: hat.prettyId,
+      id: hat.id,
       label: hat.label,
       prettyId: hat.prettyId,
     };
@@ -85,6 +87,31 @@ async function getHatFromForm(formData: FormData) {
   };
 }
 
+async function getConflictingHatStewardRoleSafe(hatId: string, ignoredId?: string) {
+  const [existing] = await getDb()
+    .select({ id: hatStewardRoleSafes.id })
+    .from(hatStewardRoleSafes)
+    .where(
+      ignoredId
+        ? and(eq(hatStewardRoleSafes.hatId, hatId), ne(hatStewardRoleSafes.id, ignoredId))
+        : eq(hatStewardRoleSafes.hatId, hatId),
+    )
+    .limit(1);
+
+  return existing ?? null;
+}
+
+async function assertHatIsAvailable(hatId: string, ignoredId?: string) {
+  const conflictingRoleSafe = await getConflictingHatStewardRoleSafe(
+    hatId,
+    ignoredId,
+  );
+
+  if (conflictingRoleSafe) {
+    throw new Error("Hat is already assigned to another Steward Safe");
+  }
+}
+
 export async function saveHatStewardRoleSafe(formData: FormData) {
   const session = await requireAdminSession();
   const id = getString(formData, "id");
@@ -94,6 +121,8 @@ export async function saveHatStewardRoleSafe(formData: FormData) {
   const db = getDb();
 
   if (id) {
+    await assertHatIsAvailable(hat.id, id);
+
     await db
       .update(hatStewardRoleSafes)
       .set({
@@ -115,6 +144,7 @@ export async function saveHatStewardRoleSafe(formData: FormData) {
       summary: "Updated Hat Steward role Safe",
     });
   } else {
+    const existingRoleSafe = await getConflictingHatStewardRoleSafe(hat.id);
     const [roleSafe] = await db
       .insert(hatStewardRoleSafes)
       .values({
@@ -139,7 +169,7 @@ export async function saveHatStewardRoleSafe(formData: FormData) {
       .returning();
 
     await writeAuditEvent({
-      action: "update",
+      action: existingRoleSafe ? "update" : "create",
       actorWalletAddress: session.address,
       metadata: { hatPrettyId: hat.prettyId },
       subjectId: roleSafe.id,
@@ -166,6 +196,16 @@ export async function saveHatStewardRoleSafeWithState(
       return {
         field: "safeAddress",
         message: "Enter a valid EVM Safe address.",
+      };
+    }
+
+    if (
+      error instanceof Error &&
+      error.message === "Hat is already assigned to another Steward Safe"
+    ) {
+      return {
+        field: "hatId",
+        message: "That Hat is already assigned to another Steward Safe.",
       };
     }
 
