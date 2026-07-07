@@ -45,6 +45,9 @@ type SuperfluidSnapshotResponse = {
 type SuperfluidStreamRow = NonNullable<
   SuperfluidStreamResponse["data"]
 >["streams"][number];
+type SuperfluidSnapshotRow = NonNullable<
+  SuperfluidSnapshotResponse["data"]
+>["accountTokenSnapshots"][number];
 
 export type HatStewardStream = {
   currentFlowRate: string;
@@ -80,6 +83,24 @@ export type HatStewardStreamRunwayResult =
   | { runway: HatStewardStreamRunway | null; status: "ready" }
   | { message: string; runway: null; status: "unavailable" };
 
+export type HatStewardUnwrappableBalance = {
+  amount: number;
+  tokenAddress: Address;
+  tokenDecimals: number;
+  tokenSymbol: string;
+};
+
+export type HatStewardUnwrappableBalancesResult =
+  | {
+      balancesByReceiver: Map<string, HatStewardUnwrappableBalance[]>;
+      status: "ready";
+    }
+  | {
+      balancesByReceiver: Map<string, HatStewardUnwrappableBalance[]>;
+      message: string;
+      status: "unavailable";
+    };
+
 function getSuperfluidEndpoint() {
   return process.env.SUPERFLUID_SUBGRAPH_URL ?? DEFAULT_SUPERFLUID_ENDPOINT;
 }
@@ -111,6 +132,19 @@ function mapStream(
     tokenSymbol: stream.token.symbol,
     updatedAt: new Date(Number(stream.updatedAtTimestamp) * 1000).toISOString(),
   };
+}
+
+function getCurrentSnapshotBalanceRaw(
+  snapshot: SuperfluidSnapshotRow,
+  nowSeconds: bigint,
+) {
+  const updatedAt = BigInt(snapshot.updatedAtTimestamp);
+  const elapsed = nowSeconds > updatedAt ? nowSeconds - updatedAt : BigInt(0);
+  const currentBalance =
+    BigInt(snapshot.balanceUntilUpdatedAt) +
+    BigInt(snapshot.totalNetFlowRate) * elapsed;
+
+  return currentBalance > BigInt(0) ? currentBalance : BigInt(0);
 }
 
 export async function listIncomingStreamsByReceiver(
@@ -264,13 +298,10 @@ export async function getStreamRunwayForStreams(
   let depletionRateRaw = BigInt(0);
 
   for (const snapshot of snapshots) {
-    const updatedAt = BigInt(snapshot.updatedAtTimestamp);
-    const elapsed =
-      nowSeconds > updatedAt ? nowSeconds - updatedAt : BigInt(0);
     const netFlowRate = BigInt(snapshot.totalNetFlowRate);
-    const currentBalance = BigInt(snapshot.balanceUntilUpdatedAt) + netFlowRate * elapsed;
+    const currentBalance = getCurrentSnapshotBalanceRaw(snapshot, nowSeconds);
 
-    balanceRaw += currentBalance > BigInt(0) ? currentBalance : BigInt(0);
+    balanceRaw += currentBalance;
 
     if (netFlowRate < BigInt(0)) {
       depletionRateRaw += -netFlowRate;
@@ -297,4 +328,94 @@ export async function getStreamRunwayForStreams(
     },
     status: "ready",
   };
+}
+
+export async function getUnwrappableBalancesForStreams(
+  streams: HatStewardStream[],
+): Promise<HatStewardUnwrappableBalancesResult> {
+  const balancesByReceiver = new Map<string, HatStewardUnwrappableBalance[]>();
+  const snapshotIds = Array.from(
+    new Set(
+      streams.map((stream) => {
+        const receiver = stream.receiver.toLowerCase();
+
+        balancesByReceiver.set(receiver, []);
+        return `${receiver}-${stream.tokenAddress.toLowerCase()}`;
+      }),
+    ),
+  );
+
+  if (snapshotIds.length === 0) {
+    return { balancesByReceiver, status: "ready" };
+  }
+
+  const response = await fetch(getSuperfluidEndpoint(), {
+    body: JSON.stringify({
+      query: `
+        query HatStewardUnwrappableBalances($ids: [String!]!) {
+          accountTokenSnapshots(first: 100, where: { id_in: $ids }) {
+            id
+            balanceUntilUpdatedAt
+            totalNetFlowRate
+            updatedAtTimestamp
+            token {
+              id
+              symbol
+              decimals
+            }
+          }
+        }
+      `,
+      variables: { ids: snapshotIds },
+    }),
+    headers: { "content-type": "application/json" },
+    next: { revalidate: 300 },
+    method: "POST",
+  });
+
+  if (!response.ok) {
+    return {
+      balancesByReceiver,
+      message: `Superfluid balance request failed: ${response.status}`,
+      status: "unavailable",
+    };
+  }
+
+  const body = (await response.json()) as SuperfluidSnapshotResponse;
+
+  if (body.errors?.length) {
+    return {
+      balancesByReceiver,
+      message: body.errors.map((error) => error.message).join("; "),
+      status: "unavailable",
+    };
+  }
+
+  const nowSeconds = BigInt(Math.floor(Date.now() / 1000));
+
+  for (const snapshot of body.data?.accountTokenSnapshots ?? []) {
+    const [receiver] = snapshot.id.split("-");
+
+    if (!receiver) {
+      continue;
+    }
+
+    const amountRaw = getCurrentSnapshotBalanceRaw(snapshot, nowSeconds);
+
+    if (amountRaw === BigInt(0)) {
+      continue;
+    }
+
+    const receiverBalances = balancesByReceiver.get(receiver) ?? [];
+
+    receiverBalances.push({
+      amount: getTokenAmount(amountRaw, snapshot.token.decimals),
+      tokenAddress: getAddress(snapshot.token.id),
+      tokenDecimals: snapshot.token.decimals,
+      tokenSymbol: snapshot.token.symbol,
+    });
+    balancesByReceiver.set(receiver, receiverBalances);
+  }
+
+  return { balancesByReceiver, status: "ready" };
 }
