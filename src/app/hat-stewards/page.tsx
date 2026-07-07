@@ -25,6 +25,7 @@ import {
 } from "@/lib/hat-stewards/role-safes";
 import {
   listIncomingStreamsByReceiver,
+  listStreamTokenPairsByReceiver,
   getStreamRunwayForStreams,
   getUnwrappableBalancesForStreams,
   type HatStewardStream,
@@ -45,25 +46,19 @@ function formatAddress(address: string) {
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
 }
 
-function getSafeSuperfluidAppUrl(safeAddress: string) {
+function getSafeSuperfluidAppUrl(safeUrl: string) {
+  const safe = new URL(safeUrl).searchParams.get("safe");
   const appUrl = encodeURIComponent("https://app.superfluid.org");
 
-  return `https://app.safe.global/apps/open?safe=gno:${safeAddress}&appUrl=${appUrl}`;
+  return safe
+    ? `https://app.safe.global/apps/open?safe=${safe}&appUrl=${appUrl}`
+    : safeUrl;
 }
 
 function formatTokenAmount(value: number) {
   return new Intl.NumberFormat("en-US", {
     maximumFractionDigits: value >= 100 ? 0 : 2,
     minimumFractionDigits: 0,
-  }).format(value);
-}
-
-function formatUsdAmount(value: number) {
-  return new Intl.NumberFormat("en-US", {
-    currency: "USD",
-    maximumFractionDigits: value >= 100 ? 0 : 2,
-    minimumFractionDigits: 0,
-    style: "currency",
   }).format(value);
 }
 
@@ -305,7 +300,7 @@ function RoleStreamCard({
         </div>
         <div className="grid w-full gap-2 text-left sm:w-auto sm:min-w-64">
           <a
-            href={getSafeSuperfluidAppUrl(roleSafe.safeAddress)}
+            href={getSafeSuperfluidAppUrl(roleSafe.safeUrl)}
             target="_blank"
             rel="noreferrer"
             className="block rounded-md border border-moloch-300 bg-moloch-100/40 px-3 py-2.5 shadow-sm shadow-moloch-200/30 transition-all hover:border-moloch-400 hover:bg-moloch-100/70 focus-visible:ring-2 focus-visible:ring-ring"
@@ -370,10 +365,12 @@ function RoleStreamCard({
               </div>
               <div className="text-left md:text-right">
                 <p className="text-sm font-semibold">
-                  {formatUsdAmount(stream.projectedQuarterAmount)} / quarter
+                  {formatTokenAmount(stream.projectedQuarterAmount)}{" "}
+                  {stream.tokenSymbol} / quarter
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {formatUsdAmount(stream.flowRatePerDay)} / day
+                  {formatTokenAmount(stream.flowRatePerDay)}{" "}
+                  {stream.tokenSymbol} / day
                 </p>
               </div>
             </div>
@@ -409,15 +406,27 @@ export default async function HatStewardsPage({
     listHatStewardRoleSafes(),
   ]);
   const activeRoleSafes = roleSafes.filter((roleSafe) => !roleSafe.archivedAt);
-  const streamsResult = await listIncomingStreamsByReceiver(
-    activeRoleSafes.map((roleSafe) => roleSafe.safeAddress),
+  const roleSafeAddresses = activeRoleSafes.map(
+    (roleSafe) => roleSafe.safeAddress,
   );
+  const [streamsResult, streamTokenPairsResult] = await Promise.all([
+    listIncomingStreamsByReceiver(roleSafeAddresses),
+    listStreamTokenPairsByReceiver(roleSafeAddresses),
+  ]);
   const allActiveStreams = Array.from(
     streamsResult.streamsByReceiver.values(),
   ).flat();
+  const activeStreamTokenPairs = allActiveStreams.map((stream) => ({
+    receiver: stream.receiver,
+    tokenAddress: stream.tokenAddress,
+  }));
+  const streamTokenPairs =
+    streamTokenPairsResult.status === "ready"
+      ? streamTokenPairsResult.tokenPairs
+      : activeStreamTokenPairs;
   const [runwayResult, unwrappableBalancesResult] = await Promise.all([
     getStreamRunwayForStreams(allActiveStreams),
-    getUnwrappableBalancesForStreams(allActiveStreams),
+    getUnwrappableBalancesForStreams(streamTokenPairs),
   ]);
   const projectedQuarter = getProjectedQuarterSummary(allActiveStreams);
 
@@ -484,6 +493,11 @@ export default async function HatStewardsPage({
         {runwayResult.status === "unavailable" ? (
           <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
             {runwayResult.message}
+          </div>
+        ) : null}
+        {streamTokenPairsResult.status === "unavailable" ? (
+          <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+            {streamTokenPairsResult.message}
           </div>
         ) : null}
         {unwrappableBalancesResult.status === "unavailable" ? (

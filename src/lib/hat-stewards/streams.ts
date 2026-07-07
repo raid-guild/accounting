@@ -25,6 +25,16 @@ type SuperfluidStreamResponse = {
   errors?: { message: string }[];
 };
 
+type SuperfluidStreamTokenPairResponse = {
+  data?: {
+    streams: {
+      receiver: { id: string };
+      token: { id: string };
+    }[];
+  };
+  errors?: { message: string }[];
+};
+
 type SuperfluidSnapshotResponse = {
   data?: {
     accountTokenSnapshots: {
@@ -69,6 +79,19 @@ export type HatStewardStreamsResult =
       message: string;
       status: "unavailable";
       streamsByReceiver: Map<string, HatStewardStream[]>;
+    };
+
+export type HatStewardStreamTokenPair = {
+  receiver: Address;
+  tokenAddress: Address;
+};
+
+export type HatStewardStreamTokenPairsResult =
+  | { status: "ready"; tokenPairs: HatStewardStreamTokenPair[] }
+  | {
+      message: string;
+      status: "unavailable";
+      tokenPairs: HatStewardStreamTokenPair[];
     };
 
 export type HatStewardStreamRunway = {
@@ -226,6 +249,74 @@ export async function listIncomingStreamsByReceiver(
   return { status: "ready", streamsByReceiver };
 }
 
+export async function listStreamTokenPairsByReceiver(
+  receivers: Address[],
+): Promise<HatStewardStreamTokenPairsResult> {
+  if (receivers.length === 0) {
+    return { status: "ready", tokenPairs: [] };
+  }
+
+  const response = await fetch(getSuperfluidEndpoint(), {
+    body: JSON.stringify({
+      query: `
+        query HatStewardStreamTokenPairs($receivers: [String!]!) {
+          streams(
+            first: 1000
+            orderBy: updatedAtTimestamp
+            orderDirection: desc
+            where: { receiver_in: $receivers }
+          ) {
+            receiver {
+              id
+            }
+            token {
+              id
+            }
+          }
+        }
+      `,
+      variables: {
+        receivers: receivers.map((receiver) => receiver.toLowerCase()),
+      },
+    }),
+    headers: { "content-type": "application/json" },
+    next: { revalidate: 300 },
+    method: "POST",
+  });
+
+  if (!response.ok) {
+    return {
+      message: `Superfluid stream-token request failed: ${response.status}`,
+      status: "unavailable",
+      tokenPairs: [],
+    };
+  }
+
+  const body = (await response.json()) as SuperfluidStreamTokenPairResponse;
+
+  if (body.errors?.length) {
+    return {
+      message: body.errors.map((error) => error.message).join("; "),
+      status: "unavailable",
+      tokenPairs: [],
+    };
+  }
+
+  const tokenPairsById = new Map<string, HatStewardStreamTokenPair>();
+
+  for (const stream of body.data?.streams ?? []) {
+    const receiver = getAddress(stream.receiver.id);
+    const tokenAddress = getAddress(stream.token.id);
+
+    tokenPairsById.set(`${receiver.toLowerCase()}-${tokenAddress.toLowerCase()}`, {
+      receiver,
+      tokenAddress,
+    });
+  }
+
+  return { status: "ready", tokenPairs: Array.from(tokenPairsById.values()) };
+}
+
 export async function getStreamRunwayForStreams(
   streams: HatStewardStream[],
 ): Promise<HatStewardStreamRunwayResult> {
@@ -331,16 +422,16 @@ export async function getStreamRunwayForStreams(
 }
 
 export async function getUnwrappableBalancesForStreams(
-  streams: HatStewardStream[],
+  tokenPairs: HatStewardStreamTokenPair[],
 ): Promise<HatStewardUnwrappableBalancesResult> {
   const balancesByReceiver = new Map<string, HatStewardUnwrappableBalance[]>();
   const snapshotIds = Array.from(
     new Set(
-      streams.map((stream) => {
-        const receiver = stream.receiver.toLowerCase();
+      tokenPairs.map((tokenPair) => {
+        const receiver = tokenPair.receiver.toLowerCase();
 
         balancesByReceiver.set(receiver, []);
-        return `${receiver}-${stream.tokenAddress.toLowerCase()}`;
+        return `${receiver}-${tokenPair.tokenAddress.toLowerCase()}`;
       }),
     ),
   );
@@ -394,7 +485,8 @@ export async function getUnwrappableBalancesForStreams(
   const nowSeconds = BigInt(Math.floor(Date.now() / 1000));
 
   for (const snapshot of body.data?.accountTokenSnapshots ?? []) {
-    const [receiver] = snapshot.id.split("-");
+    const [receiverId] = snapshot.id.split("-");
+    const receiver = receiverId?.toLowerCase();
 
     if (!receiver) {
       continue;
