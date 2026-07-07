@@ -25,6 +25,16 @@ type SuperfluidStreamResponse = {
   errors?: { message: string }[];
 };
 
+type SuperfluidStreamTokenPairResponse = {
+  data?: {
+    streams: {
+      receiver: { id: string };
+      token: { id: string };
+    }[];
+  };
+  errors?: { message: string }[];
+};
+
 type SuperfluidSnapshotResponse = {
   data?: {
     accountTokenSnapshots: {
@@ -45,6 +55,9 @@ type SuperfluidSnapshotResponse = {
 type SuperfluidStreamRow = NonNullable<
   SuperfluidStreamResponse["data"]
 >["streams"][number];
+type SuperfluidSnapshotRow = NonNullable<
+  SuperfluidSnapshotResponse["data"]
+>["accountTokenSnapshots"][number];
 
 export type HatStewardStream = {
   currentFlowRate: string;
@@ -68,6 +81,19 @@ export type HatStewardStreamsResult =
       streamsByReceiver: Map<string, HatStewardStream[]>;
     };
 
+export type HatStewardStreamTokenPair = {
+  receiver: Address;
+  tokenAddress: Address;
+};
+
+export type HatStewardStreamTokenPairsResult =
+  | { status: "ready"; tokenPairs: HatStewardStreamTokenPair[] }
+  | {
+      message: string;
+      status: "unavailable";
+      tokenPairs: HatStewardStreamTokenPair[];
+    };
+
 export type HatStewardStreamRunway = {
   balanceAmount: number;
   depletionRatePerDay: number;
@@ -79,6 +105,24 @@ export type HatStewardStreamRunway = {
 export type HatStewardStreamRunwayResult =
   | { runway: HatStewardStreamRunway | null; status: "ready" }
   | { message: string; runway: null; status: "unavailable" };
+
+export type HatStewardUnwrappableBalance = {
+  amount: number;
+  tokenAddress: Address;
+  tokenDecimals: number;
+  tokenSymbol: string;
+};
+
+export type HatStewardUnwrappableBalancesResult =
+  | {
+      balancesByReceiver: Map<string, HatStewardUnwrappableBalance[]>;
+      status: "ready";
+    }
+  | {
+      balancesByReceiver: Map<string, HatStewardUnwrappableBalance[]>;
+      message: string;
+      status: "unavailable";
+    };
 
 function getSuperfluidEndpoint() {
   return process.env.SUPERFLUID_SUBGRAPH_URL ?? DEFAULT_SUPERFLUID_ENDPOINT;
@@ -111,6 +155,19 @@ function mapStream(
     tokenSymbol: stream.token.symbol,
     updatedAt: new Date(Number(stream.updatedAtTimestamp) * 1000).toISOString(),
   };
+}
+
+function getCurrentSnapshotBalanceRaw(
+  snapshot: SuperfluidSnapshotRow,
+  nowSeconds: bigint,
+) {
+  const updatedAt = BigInt(snapshot.updatedAtTimestamp);
+  const elapsed = nowSeconds > updatedAt ? nowSeconds - updatedAt : BigInt(0);
+  const currentBalance =
+    BigInt(snapshot.balanceUntilUpdatedAt) +
+    BigInt(snapshot.totalNetFlowRate) * elapsed;
+
+  return currentBalance > BigInt(0) ? currentBalance : BigInt(0);
 }
 
 export async function listIncomingStreamsByReceiver(
@@ -192,6 +249,74 @@ export async function listIncomingStreamsByReceiver(
   return { status: "ready", streamsByReceiver };
 }
 
+export async function listStreamTokenPairsByReceiver(
+  receivers: Address[],
+): Promise<HatStewardStreamTokenPairsResult> {
+  if (receivers.length === 0) {
+    return { status: "ready", tokenPairs: [] };
+  }
+
+  const response = await fetch(getSuperfluidEndpoint(), {
+    body: JSON.stringify({
+      query: `
+        query HatStewardStreamTokenPairs($receivers: [String!]!) {
+          streams(
+            first: 1000
+            orderBy: updatedAtTimestamp
+            orderDirection: desc
+            where: { receiver_in: $receivers }
+          ) {
+            receiver {
+              id
+            }
+            token {
+              id
+            }
+          }
+        }
+      `,
+      variables: {
+        receivers: receivers.map((receiver) => receiver.toLowerCase()),
+      },
+    }),
+    headers: { "content-type": "application/json" },
+    next: { revalidate: 300 },
+    method: "POST",
+  });
+
+  if (!response.ok) {
+    return {
+      message: `Superfluid stream-token request failed: ${response.status}`,
+      status: "unavailable",
+      tokenPairs: [],
+    };
+  }
+
+  const body = (await response.json()) as SuperfluidStreamTokenPairResponse;
+
+  if (body.errors?.length) {
+    return {
+      message: body.errors.map((error) => error.message).join("; "),
+      status: "unavailable",
+      tokenPairs: [],
+    };
+  }
+
+  const tokenPairsById = new Map<string, HatStewardStreamTokenPair>();
+
+  for (const stream of body.data?.streams ?? []) {
+    const receiver = getAddress(stream.receiver.id);
+    const tokenAddress = getAddress(stream.token.id);
+
+    tokenPairsById.set(`${receiver.toLowerCase()}-${tokenAddress.toLowerCase()}`, {
+      receiver,
+      tokenAddress,
+    });
+  }
+
+  return { status: "ready", tokenPairs: Array.from(tokenPairsById.values()) };
+}
+
 export async function getStreamRunwayForStreams(
   streams: HatStewardStream[],
 ): Promise<HatStewardStreamRunwayResult> {
@@ -264,13 +389,10 @@ export async function getStreamRunwayForStreams(
   let depletionRateRaw = BigInt(0);
 
   for (const snapshot of snapshots) {
-    const updatedAt = BigInt(snapshot.updatedAtTimestamp);
-    const elapsed =
-      nowSeconds > updatedAt ? nowSeconds - updatedAt : BigInt(0);
     const netFlowRate = BigInt(snapshot.totalNetFlowRate);
-    const currentBalance = BigInt(snapshot.balanceUntilUpdatedAt) + netFlowRate * elapsed;
+    const currentBalance = getCurrentSnapshotBalanceRaw(snapshot, nowSeconds);
 
-    balanceRaw += currentBalance > BigInt(0) ? currentBalance : BigInt(0);
+    balanceRaw += currentBalance;
 
     if (netFlowRate < BigInt(0)) {
       depletionRateRaw += -netFlowRate;
@@ -297,4 +419,95 @@ export async function getStreamRunwayForStreams(
     },
     status: "ready",
   };
+}
+
+export async function getUnwrappableBalancesForStreams(
+  tokenPairs: HatStewardStreamTokenPair[],
+): Promise<HatStewardUnwrappableBalancesResult> {
+  const balancesByReceiver = new Map<string, HatStewardUnwrappableBalance[]>();
+  const snapshotIds = Array.from(
+    new Set(
+      tokenPairs.map((tokenPair) => {
+        const receiver = tokenPair.receiver.toLowerCase();
+
+        balancesByReceiver.set(receiver, []);
+        return `${receiver}-${tokenPair.tokenAddress.toLowerCase()}`;
+      }),
+    ),
+  );
+
+  if (snapshotIds.length === 0) {
+    return { balancesByReceiver, status: "ready" };
+  }
+
+  const response = await fetch(getSuperfluidEndpoint(), {
+    body: JSON.stringify({
+      query: `
+        query HatStewardUnwrappableBalances($ids: [String!]!) {
+          accountTokenSnapshots(first: 100, where: { id_in: $ids }) {
+            id
+            balanceUntilUpdatedAt
+            totalNetFlowRate
+            updatedAtTimestamp
+            token {
+              id
+              symbol
+              decimals
+            }
+          }
+        }
+      `,
+      variables: { ids: snapshotIds },
+    }),
+    headers: { "content-type": "application/json" },
+    next: { revalidate: 300 },
+    method: "POST",
+  });
+
+  if (!response.ok) {
+    return {
+      balancesByReceiver,
+      message: `Superfluid balance request failed: ${response.status}`,
+      status: "unavailable",
+    };
+  }
+
+  const body = (await response.json()) as SuperfluidSnapshotResponse;
+
+  if (body.errors?.length) {
+    return {
+      balancesByReceiver,
+      message: body.errors.map((error) => error.message).join("; "),
+      status: "unavailable",
+    };
+  }
+
+  const nowSeconds = BigInt(Math.floor(Date.now() / 1000));
+
+  for (const snapshot of body.data?.accountTokenSnapshots ?? []) {
+    const [receiverId] = snapshot.id.split("-");
+    const receiver = receiverId?.toLowerCase();
+
+    if (!receiver) {
+      continue;
+    }
+
+    const amountRaw = getCurrentSnapshotBalanceRaw(snapshot, nowSeconds);
+
+    if (amountRaw === BigInt(0)) {
+      continue;
+    }
+
+    const receiverBalances = balancesByReceiver.get(receiver) ?? [];
+
+    receiverBalances.push({
+      amount: getTokenAmount(amountRaw, snapshot.token.decimals),
+      tokenAddress: getAddress(snapshot.token.id),
+      tokenDecimals: snapshot.token.decimals,
+      tokenSymbol: snapshot.token.symbol,
+    });
+    balancesByReceiver.set(receiver, receiverBalances);
+  }
+
+  return { balancesByReceiver, status: "ready" };
 }
