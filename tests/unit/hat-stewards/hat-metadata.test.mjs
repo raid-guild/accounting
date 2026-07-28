@@ -60,6 +60,21 @@ test("filters malformed entries and unsafe links", () => {
   });
 });
 
+test("preserves unwrapped metadata when data is an unrelated object", () => {
+  const result = parseHatMetadata({
+    authorities: [{ label: "Manage the design system" }],
+    data: { source: "legacy" },
+    name: "Direct metadata",
+    responsibilities: [{ label: "Publish brand guidance" }],
+  });
+
+  assert.deepEqual(result, {
+    authorities: [{ label: "Manage the design system" }],
+    name: "Direct metadata",
+    responsibilities: [{ label: "Publish brand guidance" }],
+  });
+});
+
 test("parses and deduplicates Hats Signer Gate authorities", () => {
   const result = parseHatModuleAuthorities({
     data: {

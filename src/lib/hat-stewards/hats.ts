@@ -136,7 +136,7 @@ function getHatsAppBaseUrl() {
 }
 
 function getHatsApiUrl() {
-  return process.env.HATS_API_URL ?? DEFAULT_HATS_API_URL;
+  return process.env.HATS_API_URL?.trim() || DEFAULT_HATS_API_URL;
 }
 
 function getIpfsGatewayUrl() {

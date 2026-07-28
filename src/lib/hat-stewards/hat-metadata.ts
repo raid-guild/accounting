@@ -77,6 +77,12 @@ function parseMetadataItems(value: unknown) {
   });
 }
 
+function hasHatMetadataFields(value: Record<string, unknown>) {
+  return ["name", "authorities", "responsibilities"].some((field) =>
+    Object.prototype.hasOwnProperty.call(value, field),
+  );
+}
+
 function getSafeAddress(value: unknown): `0x${string}` | null {
   const candidate = getNonEmptyString(value);
 
@@ -106,7 +112,9 @@ function parseModuleSafeAuthorities(
 
 export function parseHatMetadata(value: unknown): HatMetadata {
   const root = isRecord(value) ? value : {};
-  const data = isRecord(root.data) ? root.data : root;
+  const nestedData = isRecord(root.data) ? root.data : null;
+  const data =
+    nestedData && hasHatMetadataFields(nestedData) ? nestedData : root;
 
   return {
     authorities: parseMetadataItems(data.authorities),

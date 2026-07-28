@@ -361,7 +361,7 @@ function RoleMetadataList({
                 <a
                   href={item.link}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   aria-label={`Open link for ${item.label}`}
                   className="inline-flex rounded-sm text-primary transition-colors hover:text-primary/80 focus-visible:ring-2 focus-visible:ring-ring"
                 >
@@ -479,7 +479,7 @@ function RoleStreamCard({
           <a
             href={getSafeSuperfluidAppUrl(roleSafe.safeUrl)}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="block rounded-md border border-moloch-300 bg-moloch-100/40 px-3 py-2.5 shadow-sm shadow-moloch-200/30 transition-all hover:border-moloch-400 hover:bg-moloch-100/70 focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={`Open Superfluid in Safe for ${roleSafe.hatLabel}`}
           >
@@ -508,7 +508,7 @@ function RoleStreamCard({
         <a
           href={roleSafe.hatUrl}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-background px-3 text-sm font-medium transition-all hover:bg-muted"
         >
           Hat
@@ -517,7 +517,7 @@ function RoleStreamCard({
         <a
           href={roleSafe.safeUrl}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-background px-3 text-sm font-medium transition-all hover:bg-muted"
         >
           Safe {formatAddress(roleSafe.safeAddress)}
@@ -714,6 +714,11 @@ export default async function HatStewardsPage({
         {lifetimeEarningsResult.status === "unavailable" ? (
           <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
             {lifetimeEarningsResult.message}
+          </div>
+        ) : null}
+        {hatRoleDetailsResult.status === "unavailable" ? (
+          <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+            {hatRoleDetailsResult.message}
           </div>
         ) : null}
 
