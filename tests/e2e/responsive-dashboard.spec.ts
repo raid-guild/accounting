@@ -170,6 +170,25 @@ test.describe("responsive dashboard smoke", () => {
           await expect(main.getByText(/^Lifetime earnings:/)).toHaveCount(
             roleCardCount,
           );
+
+          const roleDetails = main.getByText(
+            "View authorities and responsibilities",
+          );
+
+          if ((await roleDetails.count()) > 0) {
+            await roleDetails.first().click();
+            await expect(
+              roleCards
+                .filter({
+                  hasText: "View authorities and responsibilities",
+                })
+                .first()
+                .getByRole("heading", {
+                  name: /Authorities|Responsibilities/,
+                })
+                .first(),
+            ).toBeVisible();
+          }
         }
       }
 

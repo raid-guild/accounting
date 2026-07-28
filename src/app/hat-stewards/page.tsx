@@ -1,7 +1,10 @@
 import {
   BadgeDollarSign,
+  ChevronDown,
+  CircleCheckBig,
   ExternalLink,
   History,
+  KeyRound,
   ListChecks,
   ShieldCheck,
   Wallet,
@@ -18,8 +21,13 @@ import {
 } from "@/lib/auth/session";
 import {
   listHatOptions,
+  listHatRoleDetails,
   type HatOptionsResult,
 } from "@/lib/hat-stewards/hats";
+import type {
+  HatRoleDetails,
+  HatRoleMetadataItem,
+} from "@/lib/hat-stewards/hat-metadata";
 import {
   listHatStewardRoleSafes,
   type HatStewardRoleSafe,
@@ -328,13 +336,119 @@ function ClaimingStreamGuide() {
   );
 }
 
+function RoleMetadataList({
+  icon: Icon,
+  items,
+}: {
+  icon: LucideIcon;
+  items: HatRoleMetadataItem[];
+}) {
+  return (
+    <ul className="mt-3 grid gap-2">
+      {items.map((item, index) => (
+        <li
+          key={`${item.label}-${index}`}
+          className="flex items-start gap-3 rounded-md border border-border bg-card p-3"
+        >
+          <Icon
+            className="mt-0.5 size-4 shrink-0 text-primary"
+            aria-hidden="true"
+          />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="text-sm font-medium">{item.label}</p>
+              {item.link ? (
+                <a
+                  href={item.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Open link for ${item.label}`}
+                  className="inline-flex rounded-sm text-primary transition-colors hover:text-primary/80 focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ExternalLink className="size-3.5" aria-hidden="true" />
+                </a>
+              ) : null}
+            </div>
+            {item.description ? (
+              <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">
+                {item.description}
+              </p>
+            ) : null}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function RoleDetailsDisclosure({ details }: { details?: HatRoleDetails }) {
+  if (
+    !details ||
+    (details.authorities.length === 0 &&
+      details.responsibilities.length === 0)
+  ) {
+    return null;
+  }
+
+  const hasBothSections =
+    details.authorities.length > 0 && details.responsibilities.length > 0;
+
+  return (
+    <details className="group mt-4 rounded-lg border border-border bg-background">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <span>View authorities and responsibilities</span>
+        <ChevronDown
+          className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
+          aria-hidden="true"
+        />
+      </summary>
+      <div
+        className={`grid gap-5 border-t border-border px-4 py-4 ${
+          hasBothSections ? "md:grid-cols-2" : ""
+        }`}
+      >
+        {details.authorities.length > 0 ? (
+          <section>
+            <div className="flex items-center gap-2">
+              <KeyRound className="size-4 text-primary" aria-hidden="true" />
+              <h3 className="text-sm font-semibold">
+                Authorities ({details.authorities.length})
+              </h3>
+            </div>
+            <RoleMetadataList icon={KeyRound} items={details.authorities} />
+          </section>
+        ) : null}
+        {details.responsibilities.length > 0 ? (
+          <section>
+            <div className="flex items-center gap-2">
+              <CircleCheckBig
+                className="size-4 text-primary"
+                aria-hidden="true"
+              />
+              <h3 className="text-sm font-semibold">
+                Responsibilities ({details.responsibilities.length})
+              </h3>
+            </div>
+            <RoleMetadataList
+              icon={CircleCheckBig}
+              items={details.responsibilities}
+            />
+          </section>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
 function RoleStreamCard({
+  hatRoleDetails,
   lifetimeEarnings,
   lifetimeEarningsAvailable,
   unwrappableBalances,
   roleSafe,
   streams,
 }: {
+  hatRoleDetails?: HatRoleDetails;
   lifetimeEarnings: HatStewardLifetimeEarnings[];
   lifetimeEarningsAvailable: boolean;
   unwrappableBalances: HatStewardUnwrappableBalance[];
@@ -365,7 +479,7 @@ function RoleStreamCard({
           <a
             href={getSafeSuperfluidAppUrl(roleSafe.safeUrl)}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="block rounded-md border border-moloch-300 bg-moloch-100/40 px-3 py-2.5 shadow-sm shadow-moloch-200/30 transition-all hover:border-moloch-400 hover:bg-moloch-100/70 focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={`Open Superfluid in Safe for ${roleSafe.hatLabel}`}
           >
@@ -394,7 +508,7 @@ function RoleStreamCard({
         <a
           href={roleSafe.hatUrl}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-background px-3 text-sm font-medium transition-all hover:bg-muted"
         >
           Hat
@@ -403,13 +517,15 @@ function RoleStreamCard({
         <a
           href={roleSafe.safeUrl}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-background px-3 text-sm font-medium transition-all hover:bg-muted"
         >
           Safe {formatAddress(roleSafe.safeAddress)}
           <ExternalLink className="size-3.5" aria-hidden="true" />
         </a>
       </div>
+
+      <RoleDetailsDisclosure details={hatRoleDetails} />
 
       {streams.length > 0 ? (
         <div className="mt-5 grid gap-3">
@@ -479,18 +595,23 @@ export default async function HatStewardsPage({
 
   const canAdmin = canUseAdminAccess(sessionData);
   const emptyHatOptions: HatOptionsResult = { hats: [], status: "ready" };
-  const [hatOptions, roleSafes] = await Promise.all([
-    canAdmin ? listHatOptions() : Promise.resolve(emptyHatOptions),
-    listHatStewardRoleSafes(),
-  ]);
+  const roleSafes = await listHatStewardRoleSafes();
   const activeRoleSafes = roleSafes.filter((roleSafe) => !roleSafe.archivedAt);
   const roleSafeAddresses = activeRoleSafes.map(
     (roleSafe) => roleSafe.safeAddress,
   );
-  const [streamsResult, streamTokenPairsResult] = await Promise.all([
-    listIncomingStreamsByReceiver(roleSafeAddresses),
-    listStreamTokenPairsByReceiver(roleSafeAddresses),
-  ]);
+  const [hatOptions, hatRoleDetailsResult, streamsResult, streamTokenPairsResult] =
+    await Promise.all([
+      canAdmin ? listHatOptions() : Promise.resolve(emptyHatOptions),
+      listHatRoleDetails(
+        activeRoleSafes.map((roleSafe) => ({
+          label: roleSafe.hatLabel,
+          prettyId: roleSafe.hatPrettyId,
+        })),
+      ),
+      listIncomingStreamsByReceiver(roleSafeAddresses),
+      listStreamTokenPairsByReceiver(roleSafeAddresses),
+    ]);
   const allActiveStreams = Array.from(
     streamsResult.streamsByReceiver.values(),
   ).flat();
@@ -595,6 +716,11 @@ export default async function HatStewardsPage({
             {lifetimeEarningsResult.message}
           </div>
         ) : null}
+        {hatRoleDetailsResult.status === "unavailable" ? (
+          <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+            {hatRoleDetailsResult.message}
+          </div>
+        ) : null}
 
         <section className="grid gap-4">
           <div>
@@ -607,6 +733,9 @@ export default async function HatStewardsPage({
               {activeRoleSafes.map((roleSafe) => (
                 <RoleStreamCard
                   key={roleSafe.id}
+                  hatRoleDetails={hatRoleDetailsResult.detailsByPrettyId.get(
+                    roleSafe.hatPrettyId,
+                  )}
                   lifetimeEarnings={
                     lifetimeEarningsResult.earningsByReceiver.get(
                       roleSafe.safeAddress.toLowerCase(),
