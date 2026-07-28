@@ -38,6 +38,28 @@ type SearchParams = Promise<{
 
 type SessionState = ReturnType<typeof serializeSession>;
 
+async function waitForE2ERouteDelay() {
+  const rawDelay = process.env.E2E_HAT_STEWARDS_DELAY_MS;
+
+  if (
+    process.env.NODE_ENV === "production" ||
+    process.env.E2E_AUTH_ENABLED !== "true" ||
+    !rawDelay
+  ) {
+    return;
+  }
+
+  const delay = Number(rawDelay);
+
+  if (!Number.isInteger(delay) || delay < 0 || delay > 5_000) {
+    throw new Error(
+      "E2E_HAT_STEWARDS_DELAY_MS must be an integer between 0 and 5000",
+    );
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, delay));
+}
+
 function getQueryValue(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
@@ -398,6 +420,8 @@ export default async function HatStewardsPage({
   if (!session.authenticated || !session.permissions?.canAccess) {
     return <AccessRequired session={session} />;
   }
+
+  await waitForE2ERouteDelay();
 
   const canAdmin = canUseAdminAccess(sessionData);
   const emptyHatOptions: HatOptionsResult = { hats: [], status: "ready" };

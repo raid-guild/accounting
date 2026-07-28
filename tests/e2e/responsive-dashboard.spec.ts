@@ -111,6 +111,38 @@ function collectConsoleErrors(page: Page) {
   return errors;
 }
 
+test.describe("navigation feedback", () => {
+  test("Hat Stewards replaces the previous page without waiting for its data", async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== "desktop",
+      "Desktop navigation covers the shared route transition behavior.",
+    );
+
+    await setRole(page, "member");
+    await page.goto("/");
+
+    const previousPageMarker = page.getByText("Current Treasury Balance");
+
+    await expect(previousPageMarker).toBeVisible();
+    await page.getByRole("button", { name: "DAO", exact: true }).click();
+    await page.getByRole("link", { name: "Hat Stewards", exact: true }).click();
+
+    const loadingPage = page.locator(
+      'main[aria-label="Loading Hat Stewards"][aria-busy="true"]',
+    );
+
+    await expect(previousPageMarker).not.toBeVisible({ timeout: 1_500 });
+    await expect(loadingPage).toBeVisible();
+    await expect(page).toHaveURL(/\/hat-stewards$/);
+    await expect(
+      page.locator("main").getByRole("heading", { name: "Hat Stewards" }),
+    ).toBeVisible();
+    await expect(loadingPage).not.toBeVisible();
+  });
+});
+
 test.describe("responsive dashboard smoke", () => {
   for (const check of routeChecks) {
     test(`${check.role ?? "public"} ${check.path}`, async ({ page }, testInfo) => {

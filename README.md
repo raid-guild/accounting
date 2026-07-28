@@ -128,6 +128,12 @@ local-only mock session endpoint for member, cleric, and admin route coverage.
 That endpoint returns 404 unless `E2E_AUTH_ENABLED=true` and the app is not
 running in production.
 
+## Release Tagging
+
+Releases use reviewed, annotated Semantic Versioning tags on `main`. Follow the
+[release tagging workflow](docs/tagging-workflow.md) to choose, verify, and
+publish a version.
+
 ## Stack
 
 - Next.js App Router.

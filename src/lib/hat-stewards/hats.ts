@@ -1,5 +1,7 @@
 import "server-only";
 
+import { toDecimalHatPrettyId } from "@/lib/hat-stewards/hat-ids";
+
 const DEFAULT_TREE_ID = 92;
 const DEFAULT_CHAIN_ID = 100;
 const DEFAULT_HATS_APP_BASE_URL = "https://app.hatsprotocol.xyz";
@@ -175,20 +177,6 @@ function getTreeEntityId(treeId: number) {
   return `0x${treeId.toString(16).padStart(8, "0")}`;
 }
 
-function getDecimalPrettyId(hatId: string) {
-  const raw = hatId.toLowerCase().replace(/^0x/, "");
-  const chunks = [raw.slice(0, 8)];
-
-  for (let index = 8; index < raw.length; index += 4) {
-    chunks.push(raw.slice(index, index + 4));
-  }
-
-  return chunks
-    .map((chunk) => Number.parseInt(chunk || "0", 16))
-    .filter((value, index) => index === 0 || value > 0)
-    .join(".");
-}
-
 async function getHatLabel(details: string, prettyId: string) {
   const cleanDetails = details.trim();
 
@@ -216,8 +204,10 @@ function getHatUrl({ chainId, prettyId, treeId }: {
   prettyId: string;
   treeId: number;
 }) {
+  const decimalPrettyId = toDecimalHatPrettyId(prettyId) ?? prettyId;
+
   return `${getHatsAppBaseUrl()}/trees/${chainId}/${treeId}?hatId=${encodeURIComponent(
-    prettyId,
+    decimalPrettyId,
   )}`;
 }
 
@@ -290,7 +280,10 @@ export async function listHatOptions(): Promise<HatOptionsResult> {
     treeHats,
     METADATA_FETCH_CONCURRENCY,
     async (hat) => {
-      const prettyId = hat.prettyId || getDecimalPrettyId(hat.id);
+      const prettyId =
+        toDecimalHatPrettyId(hat.prettyId) ??
+        toDecimalHatPrettyId(hat.id) ??
+        hat.prettyId;
 
       return {
         currentSupply: Number(hat.currentSupply),

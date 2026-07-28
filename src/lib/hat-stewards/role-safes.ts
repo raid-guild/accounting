@@ -6,6 +6,7 @@ import { gnosis } from "viem/chains";
 
 import { getDb } from "@/db";
 import { hatStewardRoleSafes } from "@/db/schema";
+import { toDecimalHatPrettyId } from "@/lib/hat-stewards/hat-ids";
 import { getHatUrlFromPrettyId } from "@/lib/hat-stewards/hats";
 
 export type HatStewardRoleSafe = {
@@ -43,6 +44,8 @@ function mapRoleSafe(
   row: typeof hatStewardRoleSafes.$inferSelect,
 ): HatStewardRoleSafe {
   const safeAddress = normalizeRoleSafeAddress(row.safeAddress);
+  const hatPrettyId =
+    toDecimalHatPrettyId(row.hatPrettyId) ?? row.hatPrettyId;
 
   return {
     archivedAt: row.archivedAt?.toISOString() ?? null,
@@ -50,8 +53,8 @@ function mapRoleSafe(
     createdAt: row.createdAt.toISOString(),
     hatId: row.hatId,
     hatLabel: row.hatLabel,
-    hatPrettyId: row.hatPrettyId,
-    hatUrl: getHatUrlFromPrettyId(row.hatPrettyId),
+    hatPrettyId,
+    hatUrl: getHatUrlFromPrettyId(hatPrettyId),
     id: row.id,
     notes: row.notes,
     safeAddress,
