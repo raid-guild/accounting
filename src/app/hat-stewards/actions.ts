@@ -9,6 +9,7 @@ import { getDb } from "@/db";
 import { hatStewardRoleSafes } from "@/db/schema";
 import { canUseAdminAccess, getAuthSession } from "@/lib/auth/session";
 import { writeAuditEvent } from "@/lib/audit";
+import { toDecimalHatPrettyId } from "@/lib/hat-stewards/hat-ids";
 import { listHatOptions } from "@/lib/hat-stewards/hats";
 import {
   getHatStewardRoleSafe,
@@ -76,14 +77,16 @@ async function getHatFromForm(formData: FormData) {
     throw new Error("Hat is required");
   }
 
-  if (!/^\d+(?:\.\d+)*$/.test(manualHatPrettyId)) {
-    throw new Error("Manual Hat ID must use dotted decimal format");
+  const decimalPrettyId = toDecimalHatPrettyId(manualHatPrettyId);
+
+  if (!decimalPrettyId) {
+    throw new Error("Manual Hat ID must use dotted decimal or hexadecimal format");
   }
 
   return {
-    id: manualHatPrettyId,
+    id: decimalPrettyId,
     label: manualHatLabel,
-    prettyId: manualHatPrettyId,
+    prettyId: decimalPrettyId,
   };
 }
 

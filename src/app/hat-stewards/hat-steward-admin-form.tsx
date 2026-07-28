@@ -157,7 +157,7 @@ function ManualHatFields() {
           name="manualHatPrettyId"
           required
           className="h-11 rounded-md border border-input bg-background px-3 font-mono text-sm outline-none transition-all focus-visible:ring-2 focus-visible:ring-ring"
-          placeholder="92.1.5.1.5"
+          placeholder="92.1.5.1.5 or 0x0000005c.0001.0005.0001.0005"
         />
       </label>
       <label className="grid gap-2">
