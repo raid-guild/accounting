@@ -5,6 +5,7 @@ import { isQuarterExportReady } from "@/lib/quarter-export-readiness";
 import { getQuarterReportData } from "@/lib/quarter-report";
 import { listQuarterReportingPeriods } from "@/lib/quarters";
 import {
+  getMachineApiRequestResource,
   verifyMachineApiRequest,
 } from "@/lib/machine-api/auth";
 import { machineApiErrorResponse } from "@/lib/machine-api/errors";
@@ -47,7 +48,7 @@ async function handler(request: NextRequest, { params }: RouteParams) {
       return errorResponse("Machine API auth payload is required.", 400);
     }
 
-    const resource = `${request.nextUrl.pathname}${request.nextUrl.search}`;
+    const resource = getMachineApiRequestResource(request.nextUrl);
     const verified = await verifyMachineApiRequest({
       auth: payload.auth,
       method: request.method,

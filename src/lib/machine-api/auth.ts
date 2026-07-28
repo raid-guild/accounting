@@ -55,6 +55,12 @@ export class MachineApiAuthError extends Error {
   }
 }
 
+export function getMachineApiRequestResource(
+  requestUrl: Pick<URL, "pathname">,
+) {
+  return requestUrl.pathname;
+}
+
 const ACCOUNTING_DATA_REQUEST_TYPES = {
   AccountingDataRequest: [
     { name: "agent", type: "address" },

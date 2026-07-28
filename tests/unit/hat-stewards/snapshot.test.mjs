@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   createCompleteHatStewardSnapshot,
   HatStewardSnapshotUnavailableError,
+  loadHatStewardSnapshotData,
 } from "../../../src/lib/hat-stewards/snapshot.ts";
 
 const agent = "0x0000000000000000000000000000000000000001";
@@ -11,6 +12,8 @@ const delegator = "0x0000000000000000000000000000000000000002";
 const safe = "0x0000000000000000000000000000000000000003";
 const sender = "0x0000000000000000000000000000000000000004";
 const token = "0x0000000000000000000000000000000000000005";
+const archivedSafe =
+  "0x0000000000000000000000000000000000000006";
 
 function getReadyData() {
   return {
@@ -134,7 +137,17 @@ test("creates an exact, active-only machine snapshot without admin fields", () =
     hatLabel: "Archived Steward",
     hatPrettyId: "92.1.5",
     id: "archived-internal-id",
+    safeAddress: archivedSafe,
+    safeUrl: `https://app.safe.global/home?safe=gno:${archivedSafe}`,
   });
+  data.streamsResult.streamsByReceiver.set(archivedSafe.toLowerCase(), [
+    {
+      ...data.streamsResult.streamsByReceiver.get(safe.toLowerCase())[0],
+      id: "archived-stream-id",
+      projectedQuarterAmountRaw: "999000000000000000000",
+      receiver: archivedSafe,
+    },
+  ]);
 
   const snapshot = createCompleteHatStewardSnapshot({
     access: { agent, delegatedBy: delegator },
@@ -172,6 +185,8 @@ test("creates an exact, active-only machine snapshot without admin fields", () =
   assert.doesNotMatch(serialized, /admin-only note/);
   assert.doesNotMatch(serialized, /internal-database-id/);
   assert.doesNotMatch(serialized, /Archived Steward/);
+  assert.doesNotMatch(serialized, /archived-stream-id/);
+  assert.doesNotMatch(serialized, new RegExp(archivedSafe, "i"));
 });
 
 test("rejects an incomplete snapshot with source details", () => {
@@ -193,6 +208,24 @@ test("rejects an incomplete snapshot with source details", () => {
     (error) => {
       assert.ok(error instanceof HatStewardSnapshotUnavailableError);
       assert.deepEqual(error.unavailableSources, ["hatRoleDetails"]);
+      return true;
+    },
+  );
+});
+
+test("preserves a rejected source loader as the error cause", async () => {
+  const sourceError = new Error("upstream failed");
+  await assert.rejects(
+    () =>
+      loadHatStewardSnapshotData(undefined, Date.now() + 10_000, {
+        listRoleSafes: async () => {
+          throw sourceError;
+        },
+      }),
+    (error) => {
+      assert.ok(error instanceof HatStewardSnapshotUnavailableError);
+      assert.deepEqual(error.unavailableSources, ["roleMappings"]);
+      assert.equal(error.cause, sourceError);
       return true;
     },
   );

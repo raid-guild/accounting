@@ -3,7 +3,7 @@ import { resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const SOURCE_ROOT = resolvePath(process.cwd(), "src");
-const EXTENSIONS = [".ts", ".tsx", ".js", ".mjs"];
+const EXTENSIONS = [".ts", ".js", ".mjs"];
 
 export async function resolve(specifier, context, nextResolve) {
   if (!specifier.startsWith("@/")) {

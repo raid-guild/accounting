@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  isHatMetadataPayload,
   parseHatMetadata,
   parseHatModuleAuthorities,
 } from "../../../src/lib/hat-stewards/hat-metadata.ts";
@@ -58,6 +59,55 @@ test("filters malformed entries and unsafe links", () => {
     name: "Direct metadata",
     responsibilities: [],
   });
+});
+
+test("accepts optional metadata lists and sanitizable string links", () => {
+  assert.equal(
+    isHatMetadataPayload({
+      authorities: [
+        { label: "External guidance", link: "/relative" },
+        { label: "Unsafe guidance", link: "javascript:alert(1)" },
+        { label: "Unlinked guidance", link: "" },
+      ],
+      name: "Direct metadata",
+    }),
+    true,
+  );
+  assert.deepEqual(
+    parseHatMetadata({
+      authorities: [
+        { label: "External guidance", link: "/relative" },
+        { label: "Unsafe guidance", link: "javascript:alert(1)" },
+        { label: "Unlinked guidance", link: "" },
+      ],
+      name: "Direct metadata",
+    }),
+    {
+      authorities: [
+        { label: "External guidance" },
+        { label: "Unsafe guidance" },
+        { label: "Unlinked guidance" },
+      ],
+      name: "Direct metadata",
+      responsibilities: [],
+    },
+  );
+});
+
+test("rejects malformed metadata lists and non-string links", () => {
+  assert.equal(
+    isHatMetadataPayload({
+      authorities: "not-an-array",
+      name: "Malformed metadata",
+    }),
+    false,
+  );
+  assert.equal(
+    isHatMetadataPayload({
+      authorities: [{ label: "Malformed link", link: 42 }],
+    }),
+    false,
+  );
 });
 
 test("preserves unwrapped metadata when data is an unrelated object", () => {

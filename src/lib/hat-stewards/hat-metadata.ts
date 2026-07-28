@@ -95,10 +95,7 @@ function isMetadataItem(value: unknown) {
     return false;
   }
 
-  return (
-    value.link === undefined ||
-    (typeof value.link === "string" && Boolean(getSafeExternalUrl(value.link)))
-  );
+  return value.link === undefined || typeof value.link === "string";
 }
 
 export function isHatMetadataPayload(value: unknown) {
@@ -123,13 +120,13 @@ export function isHatMetadataPayload(value: unknown) {
   }
 
   return ["authorities", "responsibilities"].every((field) => {
+    if (!Object.prototype.hasOwnProperty.call(data, field)) {
+      return true;
+    }
+
     const items = data[field];
 
-    return (
-      Object.prototype.hasOwnProperty.call(data, field) &&
-      Array.isArray(items) &&
-      items.every((item) => isMetadataItem(item))
-    );
+    return Array.isArray(items) && items.every((item) => isMetadataItem(item));
   });
 }
 

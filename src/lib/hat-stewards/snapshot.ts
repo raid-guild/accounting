@@ -59,6 +59,10 @@ export type HatStewardSnapshotData = {
   unwrappableBalancesResult: HatStewardUnwrappableBalancesResult;
 };
 
+type HatStewardSnapshotDependencies = {
+  listRoleSafes?: typeof listHatStewardRoleSafes;
+};
+
 export type HatStewardSnapshot = {
   access: SnapshotAccess;
   data: {
@@ -123,8 +127,8 @@ export type HatStewardSnapshot = {
 export class HatStewardSnapshotUnavailableError extends Error {
   unavailableSources: string[];
 
-  constructor(unavailableSources: string[]) {
-    super("A complete Hat Steward snapshot could not be produced.");
+  constructor(unavailableSources: string[], options?: ErrorOptions) {
+    super("A complete Hat Steward snapshot could not be produced.", options);
     this.unavailableSources = unavailableSources;
     this.name = "HatStewardSnapshotUnavailableError";
   }
@@ -133,8 +137,8 @@ export class HatStewardSnapshotUnavailableError extends Error {
 async function loadSource<T>(source: string, loader: () => Promise<T>) {
   try {
     return await loader();
-  } catch {
-    throw new HatStewardSnapshotUnavailableError([source]);
+  } catch (error) {
+    throw new HatStewardSnapshotUnavailableError([source], { cause: error });
   }
 }
 
@@ -309,10 +313,13 @@ function getRoleSnapshot(
 export async function loadHatStewardSnapshotData(
   roleSafes?: HatStewardRoleSafe[],
   deadlineMs = createHatStewardDeadline(),
+  dependencies: HatStewardSnapshotDependencies = {},
 ): Promise<HatStewardSnapshotData> {
   const allRoleSafes =
     roleSafes ??
-    (await loadSource("roleMappings", () => listHatStewardRoleSafes()));
+    (await loadSource("roleMappings", () =>
+      (dependencies.listRoleSafes ?? listHatStewardRoleSafes)(),
+    ));
   const mappedRoleSafes = allRoleSafes.filter(
     (roleSafe) => !roleSafe.archivedAt,
   );
@@ -393,11 +400,16 @@ export function createCompleteHatStewardSnapshot({
     throw new HatStewardSnapshotUnavailableError(unavailableSources);
   }
 
-  const allActiveStreams = Array.from(
-    data.streamsResult.streamsByReceiver.values(),
-  ).flat();
   const activeRoleSafes = data.activeRoleSafes.filter(
     (roleSafe) => !roleSafe.archivedAt,
+  );
+  const activeReceivers = new Set(
+    activeRoleSafes.map((roleSafe) => roleSafe.safeAddress.toLowerCase()),
+  );
+  const allActiveStreams = Array.from(
+    data.streamsResult.streamsByReceiver.entries(),
+  ).flatMap(([receiver, streams]) =>
+    activeReceivers.has(receiver.toLowerCase()) ? streams : [],
   );
 
   return {

@@ -4,6 +4,7 @@ import test from "node:test";
 import { privateKeyToAccount } from "viem/accounts";
 
 import {
+  getMachineApiRequestResource,
   MachineApiAuthError,
   RAIDGUILD_DATA_REQUEST_TYPES,
   verifyMachineCapabilityRequest,
@@ -19,6 +20,17 @@ const resource = "/api/machine/hat-stewards";
 const account = privateKeyToAccount(
   "0x0000000000000000000000000000000000000000000000000000000000000001",
 );
+
+test("uses only the pathname as the signed request resource", () => {
+  assert.equal(
+    getMachineApiRequestResource(
+      new URL(
+        "https://accounting.example/api/machine/hat-stewards?format=json",
+      ),
+    ),
+    resource,
+  );
+});
 
 function withRegistryEnvironment(callback) {
   const previous = {

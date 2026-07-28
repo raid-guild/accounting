@@ -51,7 +51,7 @@ Before substantial implementation, establish the relevant parts of:
 - technical approach and affected trust boundaries;
 - data model and migration requirements;
 - environment variables and secret-handling requirements;
-- external APIs, onchain reads, storage, or payment behavior;
+- external APIs, on-chain reads, storage, or payment behavior;
 - dependencies or services that would be added;
 - testing and verification commands;
 - preview and manual-QA expectations;

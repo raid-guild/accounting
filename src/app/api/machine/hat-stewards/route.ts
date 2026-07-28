@@ -10,6 +10,7 @@ import {
   HAT_STEWARD_OPERATION_TIMEOUT_MS,
 } from "@/lib/hat-stewards/deadline";
 import {
+  getMachineApiRequestResource,
   verifyMachineCapabilityRequest,
 } from "@/lib/machine-api/auth";
 import {
@@ -38,7 +39,7 @@ async function handler(request: NextRequest, operationTimeoutMs: number) {
       return errorResponse("Machine API auth payload is required.");
     }
 
-    const resource = `${request.nextUrl.pathname}${request.nextUrl.search}`;
+    const resource = getMachineApiRequestResource(request.nextUrl);
     const verified = await verifyMachineCapabilityRequest({
       auth: payload.auth,
       beforeConsumeNonce: async ({ agent, delegator }) =>
