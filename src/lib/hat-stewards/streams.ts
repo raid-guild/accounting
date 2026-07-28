@@ -5,6 +5,7 @@ import { formatUnits, getAddress, type Address } from "viem";
 const DEFAULT_SUPERFLUID_ENDPOINT =
   "https://subgraph-endpoints.superfluid.dev/xdai-mainnet/protocol-v1";
 const QUARTER_SECONDS = BigInt(Math.round((60 * 60 * 24 * 365.25) / 4));
+const SUPERFLUID_REQUEST_TIMEOUT_MS = 10_000;
 
 type SuperfluidStreamResponse = {
   data?: {
@@ -563,51 +564,63 @@ export async function getUnwrappableBalancesForStreams(
   return { balancesByReceiver, status: "ready" };
 }
 
-export async function getLifetimeEarningsForStreams(
-  tokenPairs: HatStewardStreamTokenPair[],
+export async function getLifetimeEarningsByReceiver(
+  receivers: Address[],
+  fetcher: typeof fetch = fetch,
 ): Promise<HatStewardLifetimeEarningsResult> {
   const earningsByReceiver = new Map<string, HatStewardLifetimeEarnings[]>();
-  const snapshotIds = Array.from(
-    new Set(
-      tokenPairs.map((tokenPair) => {
-        const receiver = tokenPair.receiver.toLowerCase();
 
-        earningsByReceiver.set(receiver, []);
-        return `${receiver}-${tokenPair.tokenAddress.toLowerCase()}`;
-      }),
-    ),
-  );
+  for (const receiver of receivers) {
+    earningsByReceiver.set(receiver.toLowerCase(), []);
+  }
 
-  if (snapshotIds.length === 0) {
+  if (receivers.length === 0) {
     return { earningsByReceiver, status: "ready" };
   }
 
-  const response = await fetch(getSuperfluidEndpoint(), {
-    body: JSON.stringify({
-      query: `
-        query HatStewardLifetimeEarnings($ids: [String!]!) {
-          accountTokenSnapshots(first: 1000, where: { id_in: $ids }) {
-            id
-            totalAmountStreamedInUntilUpdatedAt
-            totalInflowRate
-            updatedAtTimestamp
-            account {
+  let response: Response;
+
+  try {
+    response = await fetcher(getSuperfluidEndpoint(), {
+      body: JSON.stringify({
+        query: `
+          query HatStewardLifetimeEarnings($receivers: [String!]!) {
+            accountTokenSnapshots(
+              first: 1000
+              where: { account_in: $receivers }
+            ) {
               id
-            }
-            token {
-              id
-              symbol
-              decimals
+              totalAmountStreamedInUntilUpdatedAt
+              totalInflowRate
+              updatedAtTimestamp
+              account {
+                id
+              }
+              token {
+                id
+                symbol
+                decimals
+              }
             }
           }
-        }
-      `,
-      variables: { ids: snapshotIds },
-    }),
-    headers: { "content-type": "application/json" },
-    next: { revalidate: 300 },
-    method: "POST",
-  });
+        `,
+        variables: {
+          receivers: receivers.map((receiver) => receiver.toLowerCase()),
+        },
+      }),
+      headers: { "content-type": "application/json" },
+      next: { revalidate: 300 },
+      method: "POST",
+      signal: AbortSignal.timeout(SUPERFLUID_REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    return {
+      earningsByReceiver,
+      message:
+        "Superfluid lifetime earnings request failed or timed out before receiving a response.",
+      status: "unavailable",
+    };
+  }
 
   if (!response.ok) {
     return {
@@ -617,7 +630,17 @@ export async function getLifetimeEarningsForStreams(
     };
   }
 
-  const body = (await response.json()) as SuperfluidLifetimeEarningsResponse;
+  let body: SuperfluidLifetimeEarningsResponse;
+
+  try {
+    body = (await response.json()) as SuperfluidLifetimeEarningsResponse;
+  } catch {
+    return {
+      earningsByReceiver,
+      message: "Superfluid lifetime earnings returned an invalid response.",
+      status: "unavailable",
+    };
+  }
 
   if (body.errors?.length) {
     return {
@@ -633,6 +656,10 @@ export async function getLifetimeEarningsForStreams(
     const receiver = snapshot.account.id.toLowerCase();
     const receiverEarnings = earningsByReceiver.get(receiver) ?? [];
     const amountRaw = getCurrentLifetimeEarningsRaw(snapshot, nowSeconds);
+
+    if (amountRaw === BigInt(0)) {
+      continue;
+    }
 
     receiverEarnings.push({
       amount: getTokenAmount(amountRaw, snapshot.token.decimals),

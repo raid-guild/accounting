@@ -25,7 +25,7 @@ import {
   type HatStewardRoleSafe,
 } from "@/lib/hat-stewards/role-safes";
 import {
-  getLifetimeEarningsForStreams,
+  getLifetimeEarningsByReceiver,
   listIncomingStreamsByReceiver,
   listStreamTokenPairsByReceiver,
   getStreamRunwayForStreams,
@@ -503,14 +503,7 @@ export default async function HatStewardsPage({
       ? streamTokenPairsResult.tokenPairs
       : activeStreamTokenPairs;
   const lifetimeEarningsRequest: Promise<HatStewardLifetimeEarningsResult> =
-    streamTokenPairsResult.status === "ready"
-      ? getLifetimeEarningsForStreams(streamTokenPairsResult.tokenPairs)
-      : Promise.resolve({
-          earningsByReceiver: new Map(),
-          message:
-            "Lifetime earnings are unavailable because historical stream data could not be loaded.",
-          status: "unavailable",
-        });
+    getLifetimeEarningsByReceiver(roleSafeAddresses);
   const [
     runwayResult,
     unwrappableBalancesResult,
