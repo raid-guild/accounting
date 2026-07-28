@@ -5,6 +5,7 @@ import { formatUnits, getAddress, type Address } from "viem";
 const DEFAULT_SUPERFLUID_ENDPOINT =
   "https://subgraph-endpoints.superfluid.dev/xdai-mainnet/protocol-v1";
 const QUARTER_SECONDS = BigInt(Math.round((60 * 60 * 24 * 365.25) / 4));
+const SUPERFLUID_REQUEST_TIMEOUT_MS = 10_000;
 
 type SuperfluidStreamResponse = {
   data?: {
@@ -46,6 +47,24 @@ type SuperfluidSnapshotResponse = {
         symbol: string;
       };
       totalNetFlowRate: string;
+      updatedAtTimestamp: string;
+    }[];
+  };
+  errors?: { message: string }[];
+};
+
+type SuperfluidLifetimeEarningsResponse = {
+  data?: {
+    accountTokenSnapshots: {
+      account: { id: string };
+      id: string;
+      token: {
+        decimals: number;
+        id: string;
+        symbol: string;
+      };
+      totalAmountStreamedInUntilUpdatedAt: string;
+      totalInflowRate: string;
       updatedAtTimestamp: string;
     }[];
   };
@@ -124,6 +143,24 @@ export type HatStewardUnwrappableBalancesResult =
       status: "unavailable";
     };
 
+export type HatStewardLifetimeEarnings = {
+  amount: number;
+  tokenAddress: Address;
+  tokenDecimals: number;
+  tokenSymbol: string;
+};
+
+export type HatStewardLifetimeEarningsResult =
+  | {
+      earningsByReceiver: Map<string, HatStewardLifetimeEarnings[]>;
+      status: "ready";
+    }
+  | {
+      earningsByReceiver: Map<string, HatStewardLifetimeEarnings[]>;
+      message: string;
+      status: "unavailable";
+    };
+
 function getSuperfluidEndpoint() {
   return process.env.SUPERFLUID_SUBGRAPH_URL ?? DEFAULT_SUPERFLUID_ENDPOINT;
 }
@@ -168,6 +205,21 @@ function getCurrentSnapshotBalanceRaw(
     BigInt(snapshot.totalNetFlowRate) * elapsed;
 
   return currentBalance > BigInt(0) ? currentBalance : BigInt(0);
+}
+
+function getCurrentLifetimeEarningsRaw(
+  snapshot: NonNullable<
+    SuperfluidLifetimeEarningsResponse["data"]
+  >["accountTokenSnapshots"][number],
+  nowSeconds: bigint,
+) {
+  const updatedAt = BigInt(snapshot.updatedAtTimestamp);
+  const elapsed = nowSeconds > updatedAt ? nowSeconds - updatedAt : BigInt(0);
+
+  return (
+    BigInt(snapshot.totalAmountStreamedInUntilUpdatedAt) +
+    BigInt(snapshot.totalInflowRate) * elapsed
+  );
 }
 
 export async function listIncomingStreamsByReceiver(
@@ -510,4 +562,113 @@ export async function getUnwrappableBalancesForStreams(
   }
 
   return { balancesByReceiver, status: "ready" };
+}
+
+export async function getLifetimeEarningsByReceiver(
+  receivers: Address[],
+  fetcher: typeof fetch = fetch,
+): Promise<HatStewardLifetimeEarningsResult> {
+  const earningsByReceiver = new Map<string, HatStewardLifetimeEarnings[]>();
+
+  for (const receiver of receivers) {
+    earningsByReceiver.set(receiver.toLowerCase(), []);
+  }
+
+  if (receivers.length === 0) {
+    return { earningsByReceiver, status: "ready" };
+  }
+
+  let response: Response;
+
+  try {
+    response = await fetcher(getSuperfluidEndpoint(), {
+      body: JSON.stringify({
+        query: `
+          query HatStewardLifetimeEarnings($receivers: [String!]!) {
+            accountTokenSnapshots(
+              first: 1000
+              where: { account_in: $receivers }
+            ) {
+              id
+              totalAmountStreamedInUntilUpdatedAt
+              totalInflowRate
+              updatedAtTimestamp
+              account {
+                id
+              }
+              token {
+                id
+                symbol
+                decimals
+              }
+            }
+          }
+        `,
+        variables: {
+          receivers: receivers.map((receiver) => receiver.toLowerCase()),
+        },
+      }),
+      headers: { "content-type": "application/json" },
+      next: { revalidate: 300 },
+      method: "POST",
+      signal: AbortSignal.timeout(SUPERFLUID_REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    return {
+      earningsByReceiver,
+      message:
+        "Superfluid lifetime earnings request failed or timed out before receiving a response.",
+      status: "unavailable",
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      earningsByReceiver,
+      message: `Superfluid lifetime earnings request failed: ${response.status}`,
+      status: "unavailable",
+    };
+  }
+
+  let body: SuperfluidLifetimeEarningsResponse;
+
+  try {
+    body = (await response.json()) as SuperfluidLifetimeEarningsResponse;
+  } catch {
+    return {
+      earningsByReceiver,
+      message: "Superfluid lifetime earnings returned an invalid response.",
+      status: "unavailable",
+    };
+  }
+
+  if (body.errors?.length) {
+    return {
+      earningsByReceiver,
+      message: body.errors.map((error) => error.message).join("; "),
+      status: "unavailable",
+    };
+  }
+
+  const nowSeconds = BigInt(Math.floor(Date.now() / 1000));
+
+  for (const snapshot of body.data?.accountTokenSnapshots ?? []) {
+    const receiver = snapshot.account.id.toLowerCase();
+    const receiverEarnings = earningsByReceiver.get(receiver) ?? [];
+    const amountRaw = getCurrentLifetimeEarningsRaw(snapshot, nowSeconds);
+
+    if (amountRaw === BigInt(0)) {
+      continue;
+    }
+
+    receiverEarnings.push({
+      amount: getTokenAmount(amountRaw, snapshot.token.decimals),
+      tokenAddress: getAddress(snapshot.token.id),
+      tokenDecimals: snapshot.token.decimals,
+      tokenSymbol: snapshot.token.symbol,
+    });
+    earningsByReceiver.set(receiver, receiverEarnings);
+  }
+
+  return { earningsByReceiver, status: "ready" };
 }
