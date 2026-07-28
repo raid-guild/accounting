@@ -12,7 +12,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "test:unit": "NODE_OPTIONS=--conditions=react-server node --experimental-strip-types --test tests/unit/**/*.test.mjs",
+    "test:unit": "NODE_OPTIONS=--conditions=react-server node --experimental-strip-types --experimental-loader ./tests/ts-paths-loader.mjs --test tests/unit/**/*.test.mjs",
     "test:e2e": "playwright test",
     "test:e2e:install": "playwright install chromium",
     "db:generate": "drizzle-kit generate",

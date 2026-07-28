@@ -83,6 +83,53 @@ function hasHatMetadataFields(value: Record<string, unknown>) {
   );
 }
 
+function isMetadataItem(value: unknown) {
+  if (!isRecord(value) || !getNonEmptyString(value.label)) {
+    return false;
+  }
+
+  if (
+    value.description !== undefined &&
+    typeof value.description !== "string"
+  ) {
+    return false;
+  }
+
+  return value.link === undefined || typeof value.link === "string";
+}
+
+export function isHatMetadataPayload(value: unknown) {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  const nestedData = isRecord(value.data) ? value.data : null;
+  const data =
+    nestedData && hasHatMetadataFields(nestedData) ? nestedData : value;
+
+  if (!hasHatMetadataFields(data)) {
+    return false;
+  }
+
+  if (
+    data.name !== undefined &&
+    data.name !== null &&
+    typeof data.name !== "string"
+  ) {
+    return false;
+  }
+
+  return ["authorities", "responsibilities"].every((field) => {
+    if (!Object.prototype.hasOwnProperty.call(data, field)) {
+      return true;
+    }
+
+    const items = data[field];
+
+    return Array.isArray(items) && items.every((item) => isMetadataItem(item));
+  });
+}
+
 function getSafeAddress(value: unknown): `0x${string}` | null {
   const candidate = getNonEmptyString(value);
 

@@ -224,7 +224,7 @@ export const machineApiRequestNonces = pgTable(
     quarterId: uuid("quarter_id").references(() => quarters.id, {
       onDelete: "set null",
     }),
-    reportSlice: text("report_slice").notNull(),
+    reportSlice: text("report_slice"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     consumedAt: timestamp("consumed_at", { withTimezone: true })
       .defaultNow()

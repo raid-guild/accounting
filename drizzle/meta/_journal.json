@@ -148,6 +148,13 @@
       "when": 1783301301037,
       "tag": "0020_medical_mysterio",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1785266201340,
+      "tag": "0021_brown_chronomancer",
+      "breakpoints": true
     }
   ]
 }

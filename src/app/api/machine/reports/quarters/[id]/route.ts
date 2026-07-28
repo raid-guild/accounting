@@ -5,16 +5,11 @@ import { isQuarterExportReady } from "@/lib/quarter-export-readiness";
 import { getQuarterReportData } from "@/lib/quarter-report";
 import { listQuarterReportingPeriods } from "@/lib/quarters";
 import {
-  MachineApiAuthError,
+  getMachineApiRequestResource,
   verifyMachineApiRequest,
 } from "@/lib/machine-api/auth";
-import {
-  MachineApiNonceError,
-} from "@/lib/machine-api/nonces";
-import {
-  MachineApiRateLimitError,
-  checkMachineApiRateLimit,
-} from "@/lib/machine-api/rate-limit";
+import { machineApiErrorResponse } from "@/lib/machine-api/errors";
+import { checkMachineApiRateLimit } from "@/lib/machine-api/rate-limit";
 import { getMachineReportSlice } from "@/lib/machine-api/report-slices";
 import { createAccountingX402Server } from "@/lib/machine-api/x402";
 
@@ -27,27 +22,6 @@ const RATE_LIMIT_MAX_REQUESTS = 30;
 
 function errorResponse(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
-}
-
-function getMachineApiErrorResponse(error: unknown) {
-  if (error instanceof MachineApiAuthError) {
-    return errorResponse(error.message, error.status);
-  }
-
-  if (error instanceof MachineApiNonceError) {
-    return errorResponse(error.message, 409);
-  }
-
-  if (error instanceof MachineApiRateLimitError) {
-    return errorResponse(error.message, 429);
-  }
-
-  if (error instanceof Error) {
-    console.error("Machine API request failed", error);
-    return errorResponse("Machine API request failed.", 500);
-  }
-
-  return errorResponse("Machine API request failed.", 500);
 }
 
 async function handler(request: NextRequest, { params }: RouteParams) {
@@ -74,7 +48,7 @@ async function handler(request: NextRequest, { params }: RouteParams) {
       return errorResponse("Machine API auth payload is required.", 400);
     }
 
-    const resource = `${request.nextUrl.pathname}${request.nextUrl.search}`;
+    const resource = getMachineApiRequestResource(request.nextUrl);
     const verified = await verifyMachineApiRequest({
       auth: payload.auth,
       method: request.method,
@@ -104,7 +78,7 @@ async function handler(request: NextRequest, { params }: RouteParams) {
       },
     });
   } catch (error) {
-    return getMachineApiErrorResponse(error);
+    return machineApiErrorResponse(error);
   }
 }
 
@@ -128,6 +102,6 @@ export async function POST(request: NextRequest, context: RouteParams) {
 
     return await paidHandler(request);
   } catch (error) {
-    return getMachineApiErrorResponse(error);
+    return machineApiErrorResponse(error);
   }
 }

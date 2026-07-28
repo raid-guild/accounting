@@ -5,6 +5,11 @@ import {
   toDecimalHatPrettyId,
 } from "@/lib/hat-stewards/hat-ids";
 import {
+  createHatStewardDeadline,
+  getHatStewardRequestTimeoutMs,
+} from "@/lib/hat-stewards/deadline";
+import {
+  isHatMetadataPayload,
   parseHatMetadata,
   parseHatModuleAuthorities,
   type HatMetadata,
@@ -19,6 +24,8 @@ const DEFAULT_HATS_API_URL =
   "https://hats-api-production.up.railway.app/graphql";
 const DEFAULT_IPFS_GATEWAY_URL = "https://ipfs.io/ipfs";
 const HATS_REQUEST_TIMEOUT_MS = 10_000;
+const HATS_PAGE_SIZE = 100;
+const HATS_MAX_PAGES = 100;
 const METADATA_FETCH_CONCURRENCY = 12;
 
 type HatsGraphResponse = {
@@ -44,11 +51,19 @@ type HatDetailsGraphResponse = {
         details: string;
         id: string;
         prettyId: string;
+        status: boolean;
       }[];
     } | null;
   };
   errors?: { message: string }[];
 };
+
+type HatOptionGraphHat = NonNullable<
+  NonNullable<HatsGraphResponse["data"]>["tree"]
+>["hats"][number];
+type HatDetailsGraphHat = NonNullable<
+  NonNullable<HatDetailsGraphResponse["data"]>["tree"]
+>["hats"][number];
 
 export type HatOption = {
   currentSupply: number;
@@ -66,10 +81,12 @@ export type HatOptionsResult =
 
 export type HatRoleDetailsResult =
   | {
+      activePrettyIds: Set<string>;
       detailsByPrettyId: Map<string, HatRoleDetails>;
       status: "ready";
     }
   | {
+      activePrettyIds: Set<string>;
       detailsByPrettyId: Map<string, HatRoleDetails>;
       message: string;
       status: "unavailable";
@@ -79,6 +96,45 @@ type HatRoleDetailsTarget = {
   label: string;
   prettyId: string;
 };
+
+type ResolutionResult<T> =
+  | { status: "ready"; value: T }
+  | { status: "unavailable"; value: null };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isHatDetailsGraphHat(value: unknown): value is HatDetailsGraphHat {
+  return (
+    isRecord(value) &&
+    typeof value.details === "string" &&
+    typeof value.id === "string" &&
+    value.id.length > 0 &&
+    typeof value.prettyId === "string" &&
+    value.prettyId.length > 0 &&
+    typeof value.status === "boolean"
+  );
+}
+
+function isHatOptionGraphHat(value: unknown): value is HatOptionGraphHat {
+  if (!isRecord(value) || !isHatDetailsGraphHat(value)) {
+    return false;
+  }
+
+  const record = value as Record<string, unknown>;
+
+  return (
+    typeof record.currentSupply === "string" &&
+    Array.isArray(record.wearers) &&
+    record.wearers.every(
+      (wearer) =>
+        isRecord(wearer) &&
+        typeof wearer.id === "string" &&
+        wearer.id.length > 0,
+    )
+  );
+}
 
 function getHatsSubgraphUrl() {
   return process.env.HATS_SUBGRAPH_URL ?? "";
@@ -157,36 +213,58 @@ function getIpfsMetadataUrl(uri: string) {
   return null;
 }
 
-async function resolveHatMetadata(details: string) {
+async function resolveHatMetadataResult(
+  details: string,
+  deadlineMs = createHatStewardDeadline(),
+  fetcher: typeof fetch = fetch,
+): Promise<ResolutionResult<HatMetadata | null>> {
   const metadataUrl = getIpfsMetadataUrl(details.trim());
 
   if (!metadataUrl) {
-    return null;
+    return { status: "ready", value: null };
   }
 
   try {
-    const response = await fetch(metadataUrl, {
+    const response = await fetcher(metadataUrl, {
       next: { revalidate: 300 },
-      signal: AbortSignal.timeout(HATS_REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(
+        getHatStewardRequestTimeoutMs(deadlineMs, HATS_REQUEST_TIMEOUT_MS),
+      ),
     });
 
     if (!response.ok) {
-      return null;
+      return { status: "unavailable", value: null };
     }
 
-    return parseHatMetadata(await response.json());
+    const body: unknown = await response.json();
+
+    return isHatMetadataPayload(body)
+      ? { status: "ready", value: parseHatMetadata(body) }
+      : { status: "unavailable", value: null };
   } catch {
-    return null;
+    return { status: "unavailable", value: null };
   }
 }
 
-async function resolveHatModuleAuthorities(hatId: string) {
+async function resolveHatMetadata(
+  details: string,
+  deadlineMs = createHatStewardDeadline(),
+  fetcher: typeof fetch = fetch,
+) {
+  return (await resolveHatMetadataResult(details, deadlineMs, fetcher)).value;
+}
+
+async function resolveHatModuleAuthorities(
+  hatId: string,
+  deadlineMs = createHatStewardDeadline(),
+  fetcher: typeof fetch = fetch,
+): Promise<ResolutionResult<HatModuleSafeAuthority[]>> {
   if (getChainId() !== 100) {
-    return [];
+    return { status: "ready", value: [] };
   }
 
   try {
-    const response = await fetch(getHatsApiUrl(), {
+    const response = await fetcher(getHatsApiUrl(), {
       body: JSON.stringify({
         query: `
           query GetModuleAuthorities($id: ID!) {
@@ -211,17 +289,69 @@ async function resolveHatModuleAuthorities(hatId: string) {
       headers: { "content-type": "application/json" },
       next: { revalidate: 300 },
       method: "POST",
-      signal: AbortSignal.timeout(HATS_REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(
+        getHatStewardRequestTimeoutMs(deadlineMs, HATS_REQUEST_TIMEOUT_MS),
+      ),
     });
 
     if (!response.ok) {
-      return [];
+      return { status: "unavailable", value: null };
     }
 
-    return parseHatModuleAuthorities(await response.json());
+    const body: unknown = await response.json();
+
+    if (
+      isRecord(body) &&
+      Array.isArray(body.errors) &&
+      body.errors.length > 0
+    ) {
+      return { status: "unavailable", value: null };
+    }
+
+    if (!isHatModuleAuthoritiesPayload(body)) {
+      return { status: "unavailable", value: null };
+    }
+
+    return {
+      status: "ready",
+      value: parseHatModuleAuthorities(body),
+    };
   } catch {
-    return [];
+    return { status: "unavailable", value: null };
   }
+}
+
+function isHatModuleAuthoritiesPayload(value: unknown) {
+  if (!isRecord(value) || !isRecord(value.data)) {
+    return false;
+  }
+
+  if (
+    !Object.prototype.hasOwnProperty.call(value.data, "Gno_hatAuthority")
+  ) {
+    return false;
+  }
+
+  const authority = value.data.Gno_hatAuthority;
+
+  if (authority === null) {
+    return true;
+  }
+
+  if (!isRecord(authority)) {
+    return false;
+  }
+
+  return ["hsgOwner", "hsgSigner", "hsgV2Owner", "hsgV2Signer"].every(
+    (field) =>
+      Array.isArray(authority[field]) &&
+      authority[field].every(
+        (item) =>
+          isRecord(item) &&
+          typeof item.safe === "string" &&
+          /^0x[0-9a-f]{40}$/i.test(item.safe),
+      ),
+  );
 }
 
 function getSafeAuthorityItem(
@@ -271,6 +401,109 @@ function getTreeEntityId(treeId: number) {
   return `0x${treeId.toString(16).padStart(8, "0")}`;
 }
 
+type HatTreePagesResult<T> =
+  | { hats: T[]; status: "ready" }
+  | { hats: T[]; message: string; status: "unavailable" };
+
+async function fetchHatTreePages<TResponse, THat>({
+  deadlineMs = createHatStewardDeadline(),
+  endpoint,
+  fetcher,
+  getHats,
+  query,
+  source,
+}: {
+  deadlineMs?: number;
+  endpoint: string;
+  fetcher: typeof fetch;
+  getHats: (body: TResponse) => THat[] | null;
+  query: string;
+  source: string;
+}): Promise<HatTreePagesResult<THat>> {
+  const hats: THat[] = [];
+
+  for (let page = 0; page < HATS_MAX_PAGES; page += 1) {
+    let response: Response;
+
+    try {
+      response = await fetcher(endpoint, {
+        body: JSON.stringify({
+          query,
+          variables: {
+            first: HATS_PAGE_SIZE,
+            skip: page * HATS_PAGE_SIZE,
+            treeId: getTreeEntityId(getTreeId()),
+          },
+        }),
+        headers: getHatsSubgraphHeaders(),
+        next: { revalidate: 300 },
+        method: "POST",
+        signal: AbortSignal.timeout(
+          getHatStewardRequestTimeoutMs(deadlineMs, HATS_REQUEST_TIMEOUT_MS),
+        ),
+      });
+    } catch {
+      return {
+        hats,
+        message: `${source} request failed or timed out.`,
+        status: "unavailable",
+      };
+    }
+
+    if (!response.ok) {
+      return {
+        hats,
+        message: `${source} request failed: ${response.status}`,
+        status: "unavailable",
+      };
+    }
+
+    let body: TResponse & { errors?: { message: string }[] };
+
+    try {
+      body = (await response.json()) as TResponse & {
+        errors?: { message: string }[];
+      };
+    } catch {
+      return {
+        hats,
+        message: `${source} returned an invalid response.`,
+        status: "unavailable",
+      };
+    }
+
+    if (body.errors?.length) {
+      return {
+        hats,
+        message: body.errors.map((error) => error.message).join("; "),
+        status: "unavailable",
+      };
+    }
+
+    const pageHats = getHats(body);
+
+    if (!pageHats || pageHats.length > HATS_PAGE_SIZE) {
+      return {
+        hats,
+        message: `${source} returned an invalid response.`,
+        status: "unavailable",
+      };
+    }
+
+    hats.push(...pageHats);
+
+    if (pageHats.length < HATS_PAGE_SIZE) {
+      return { hats, status: "ready" };
+    }
+  }
+
+  return {
+    hats,
+    message: `${source} exceeded the supported pagination limit.`,
+    status: "unavailable",
+  };
+}
+
 function getHatLabel(
   details: string,
   prettyId: string,
@@ -315,7 +548,10 @@ export function getHatStewardsTreeId() {
   return getTreeId();
 }
 
-export async function listHatOptions(): Promise<HatOptionsResult> {
+export async function listHatOptions(
+  fetcher: typeof fetch = fetch,
+  deadlineMs = createHatStewardDeadline(),
+): Promise<HatOptionsResult> {
   const endpoint = getHatsSubgraphUrl();
 
   if (!endpoint) {
@@ -328,59 +564,69 @@ export async function listHatOptions(): Promise<HatOptionsResult> {
 
   const treeId = getTreeId();
   const chainId = getChainId();
-  const response = await fetch(endpoint, {
-    body: JSON.stringify({
-      query: `
-        query RaidGuildHatStewards($treeId: ID!) {
-          tree(id: $treeId) {
-            hats(first: 500, orderBy: id, orderDirection: asc) {
+  const result = await fetchHatTreePages<
+    HatsGraphResponse,
+    NonNullable<NonNullable<HatsGraphResponse["data"]>["tree"]>["hats"][number]
+  >({
+    deadlineMs,
+    endpoint,
+    fetcher,
+    getHats: (body) => {
+      const hats = body.data?.tree?.hats;
+
+      return Array.isArray(hats) && hats.every(isHatOptionGraphHat)
+        ? hats
+        : null;
+    },
+    query: `
+      query RaidGuildHatStewards(
+        $first: Int!
+        $skip: Int!
+        $treeId: ID!
+      ) {
+        tree(id: $treeId) {
+          hats(
+            first: $first
+            orderBy: id
+            orderDirection: asc
+            skip: $skip
+          ) {
+            id
+            prettyId
+            status
+            details
+            currentSupply
+            wearers {
               id
-              prettyId
-              status
-              details
-              currentSupply
-              wearers {
-                id
-              }
             }
           }
         }
-      `,
-      variables: { treeId: getTreeEntityId(treeId) },
-    }),
-    headers: getHatsSubgraphHeaders(),
-    next: { revalidate: 300 },
-    method: "POST",
+      }
+    `,
+    source: "Hats subgraph",
   });
 
-  if (!response.ok) {
+  if (result.status === "unavailable") {
     return {
       hats: [],
-      message: `Hats subgraph request failed: ${response.status}`,
+      message: result.message,
       status: "unavailable",
     };
   }
 
-  const body = (await response.json()) as HatsGraphResponse;
-
-  if (body.errors?.length) {
-    return {
-      hats: [],
-      message: body.errors.map((error) => error.message).join("; "),
-      status: "unavailable",
-    };
-  }
-
-  const treeHats = body.data?.tree?.hats ?? [];
   const hats = await mapWithConcurrency(
-    treeHats,
+    result.hats,
     METADATA_FETCH_CONCURRENCY,
     async (hat) => {
       const prettyId =
         toDecimalHatPrettyId(hat.prettyId) ??
         toDecimalHatPrettyId(hat.id) ??
         hat.prettyId;
-      const metadata = await resolveHatMetadata(hat.details);
+      const metadata = await resolveHatMetadata(
+        hat.details,
+        deadlineMs,
+        fetcher,
+      );
 
       return {
         currentSupply: Number(hat.currentSupply),
@@ -402,7 +648,10 @@ export async function listHatOptions(): Promise<HatOptionsResult> {
 
 export async function listHatRoleDetails(
   targets: readonly HatRoleDetailsTarget[],
+  fetcher: typeof fetch = fetch,
+  deadlineMs = createHatStewardDeadline(),
 ): Promise<HatRoleDetailsResult> {
+  const activePrettyIds = new Set<string>();
   const detailsByPrettyId = new Map<string, HatRoleDetails>();
   const targetKeys = getHatIdentityKeys(
     targets.map((target) => target.prettyId),
@@ -415,95 +664,117 @@ export async function listHatRoleDetails(
   );
 
   if (targetKeys.size === 0) {
-    return { detailsByPrettyId, status: "ready" };
+    return { activePrettyIds, detailsByPrettyId, status: "ready" };
   }
 
   const endpoint = getHatsSubgraphUrl();
 
   if (!endpoint) {
     return {
+      activePrettyIds,
       detailsByPrettyId,
       message: "Set HATS_SUBGRAPH_URL to fetch Hat role details.",
       status: "unavailable",
     };
   }
 
-  let response: Response;
+  const result = await fetchHatTreePages<
+    HatDetailsGraphResponse,
+    NonNullable<
+      NonNullable<HatDetailsGraphResponse["data"]>["tree"]
+    >["hats"][number]
+  >({
+    deadlineMs,
+    endpoint,
+    fetcher,
+    getHats: (body) => {
+      const hats = body.data?.tree?.hats;
 
-  try {
-    response = await fetch(endpoint, {
-      body: JSON.stringify({
-        query: `
-          query RaidGuildHatRoleDetails($treeId: ID!) {
-            tree(id: $treeId) {
-              hats(first: 500, orderBy: id, orderDirection: asc) {
-                id
-                prettyId
-                details
-              }
-            }
+      return Array.isArray(hats) && hats.every(isHatDetailsGraphHat)
+        ? hats
+        : null;
+    },
+    query: `
+      query RaidGuildHatRoleDetails(
+        $first: Int!
+        $skip: Int!
+        $treeId: ID!
+      ) {
+        tree(id: $treeId) {
+          hats(
+            first: $first
+            orderBy: id
+            orderDirection: asc
+            skip: $skip
+          ) {
+            id
+            prettyId
+            details
+            status
           }
-        `,
-        variables: { treeId: getTreeEntityId(getTreeId()) },
-      }),
-      headers: getHatsSubgraphHeaders(),
-      next: { revalidate: 300 },
-      method: "POST",
-      signal: AbortSignal.timeout(HATS_REQUEST_TIMEOUT_MS),
-    });
-  } catch {
+        }
+      }
+    `,
+    source: "Hats role details",
+  });
+
+  if (result.status === "unavailable") {
     return {
+      activePrettyIds,
       detailsByPrettyId,
-      message: "Hats role details request failed.",
+      message: result.message,
       status: "unavailable",
     };
   }
 
-  if (!response.ok) {
+  const missingTargets = targets.filter((target) => {
+    const keys = getHatIdentityKeys([target.prettyId]);
+
+    return !result.hats.some((hat) =>
+      Array.from(getHatIdentityKeys([hat.id, hat.prettyId])).some((key) =>
+        keys.has(key),
+      ),
+    );
+  });
+
+  if (missingTargets.length > 0) {
     return {
+      activePrettyIds,
       detailsByPrettyId,
-      message: `Hats role details request failed: ${response.status}`,
+      message: `Hat role details are incomplete for ${missingTargets
+        .map((target) => target.prettyId)
+        .join(", ")}.`,
       status: "unavailable",
     };
   }
 
-  let body: HatDetailsGraphResponse;
-
-  try {
-    body = (await response.json()) as HatDetailsGraphResponse;
-  } catch {
-    return {
-      detailsByPrettyId,
-      message: "Hats role details returned an invalid response.",
-      status: "unavailable",
-    };
-  }
-
-  if (body.errors?.length) {
-    return {
-      detailsByPrettyId,
-      message: body.errors.map((error) => error.message).join("; "),
-      status: "unavailable",
-    };
-  }
-
-  const matchingHats = (body.data?.tree?.hats ?? []).filter((hat) =>
+  const matchingHats = result.hats.filter((hat) =>
     Array.from(getHatIdentityKeys([hat.id, hat.prettyId])).some((key) =>
       targetKeys.has(key),
     ),
   );
+  const activeHats = matchingHats.filter((hat) => hat.status);
+
+  for (const hat of activeHats) {
+    activePrettyIds.add(
+      toDecimalHatPrettyId(hat.prettyId) ??
+        toDecimalHatPrettyId(hat.id) ??
+        hat.prettyId,
+    );
+  }
+
   const resolvedDetails = await mapWithConcurrency(
-    matchingHats,
+    activeHats,
     METADATA_FETCH_CONCURRENCY,
     async (hat) => {
-      const [metadata, moduleAuthorities] = await Promise.all([
-        resolveHatMetadata(hat.details),
-        resolveHatModuleAuthorities(hat.id),
+      const [metadataResult, moduleAuthoritiesResult] = await Promise.all([
+        resolveHatMetadataResult(hat.details, deadlineMs, fetcher),
+        resolveHatModuleAuthorities(hat.id, deadlineMs, fetcher),
       ]);
 
       return {
-        metadata,
-        moduleAuthorities,
+        metadataResult,
+        moduleAuthoritiesResult,
         prettyId:
           toDecimalHatPrettyId(hat.prettyId) ??
           toDecimalHatPrettyId(hat.id) ??
@@ -511,8 +782,22 @@ export async function listHatRoleDetails(
       };
     },
   );
+  const unavailablePrettyIds = new Set<string>();
 
-  for (const { metadata, moduleAuthorities, prettyId } of resolvedDetails) {
+  for (const {
+    metadataResult,
+    moduleAuthoritiesResult,
+    prettyId,
+  } of resolvedDetails) {
+    if (
+      metadataResult.status === "unavailable" ||
+      moduleAuthoritiesResult.status === "unavailable"
+    ) {
+      unavailablePrettyIds.add(prettyId);
+    }
+
+    const metadata = metadataResult.value;
+    const moduleAuthorities = moduleAuthoritiesResult.value ?? [];
     const roleName =
       roleNamesByPrettyId.get(prettyId) ?? metadata?.name ?? `Hat ${prettyId}`;
     const authorities = [
@@ -534,7 +819,18 @@ export async function listHatRoleDetails(
     }
   }
 
-  return { detailsByPrettyId, status: "ready" };
+  if (unavailablePrettyIds.size > 0) {
+    return {
+      activePrettyIds,
+      detailsByPrettyId,
+      message: `Hat role details are incomplete for ${Array.from(
+        unavailablePrettyIds,
+      ).join(", ")}.`,
+      status: "unavailable",
+    };
+  }
+
+  return { activePrettyIds, detailsByPrettyId, status: "ready" };
 }
 
 export function getHatUrlFromPrettyId(prettyId: string) {
