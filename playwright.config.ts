@@ -18,7 +18,7 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: `E2E_AUTH_ENABLED=true COREPACK_HOME=/tmp/corepack corepack pnpm exec next dev -H ${host} -p ${port}`,
+    command: `E2E_AUTH_ENABLED=true E2E_HAT_STEWARDS_DELAY_MS=1000 COREPACK_HOME=/tmp/corepack corepack pnpm exec next dev -H ${host} -p ${port}`,
     reuseExistingServer: false,
     timeout: 120_000,
     url: baseURL,

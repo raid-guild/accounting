@@ -59,3 +59,23 @@ export function toDecimalHatPrettyId(value: string) {
 
   return null;
 }
+
+export function getHatIdentityKeys(values: readonly string[]) {
+  const keys = new Set<string>();
+
+  for (const value of values) {
+    const cleanValue = value.trim().toLowerCase();
+
+    if (cleanValue) {
+      keys.add(`raw:${cleanValue}`);
+    }
+
+    const decimalPrettyId = toDecimalHatPrettyId(value);
+
+    if (decimalPrettyId) {
+      keys.add(`decimal:${decimalPrettyId}`);
+    }
+  }
+
+  return keys;
+}

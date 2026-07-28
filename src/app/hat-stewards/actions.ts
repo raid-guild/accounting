@@ -2,14 +2,17 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, eq, ne } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import { gnosis } from "viem/chains";
 
 import { getDb } from "@/db";
 import { hatStewardRoleSafes } from "@/db/schema";
 import { canUseAdminAccess, getAuthSession } from "@/lib/auth/session";
 import { writeAuditEvent } from "@/lib/audit";
-import { toDecimalHatPrettyId } from "@/lib/hat-stewards/hat-ids";
+import {
+  getHatIdentityKeys,
+  toDecimalHatPrettyId,
+} from "@/lib/hat-stewards/hat-ids";
 import { listHatOptions } from "@/lib/hat-stewards/hats";
 import {
   getHatStewardRoleSafe,
@@ -90,23 +93,39 @@ async function getHatFromForm(formData: FormData) {
   };
 }
 
-async function getConflictingHatStewardRoleSafe(hatId: string, ignoredId?: string) {
-  const [existing] = await getDb()
-    .select({ id: hatStewardRoleSafes.id })
-    .from(hatStewardRoleSafes)
-    .where(
-      ignoredId
-        ? and(eq(hatStewardRoleSafes.hatId, hatId), ne(hatStewardRoleSafes.id, ignoredId))
-        : eq(hatStewardRoleSafes.hatId, hatId),
-    )
-    .limit(1);
+type HatIdentity = {
+  id: string;
+  prettyId: string;
+};
 
-  return existing ?? null;
+async function getConflictingHatStewardRoleSafe(
+  hat: HatIdentity,
+  ignoredId?: string,
+) {
+  const query = getDb()
+    .select({
+      hatId: hatStewardRoleSafes.hatId,
+      hatPrettyId: hatStewardRoleSafes.hatPrettyId,
+      id: hatStewardRoleSafes.id,
+    })
+    .from(hatStewardRoleSafes);
+  const rows = ignoredId
+    ? await query.where(ne(hatStewardRoleSafes.id, ignoredId))
+    : await query;
+  const requestedKeys = getHatIdentityKeys([hat.id, hat.prettyId]);
+
+  return (
+    rows.find((row) => {
+      const storedKeys = getHatIdentityKeys([row.hatId, row.hatPrettyId]);
+
+      return Array.from(storedKeys).some((key) => requestedKeys.has(key));
+    }) ?? null
+  );
 }
 
-async function assertHatIsAvailable(hatId: string, ignoredId?: string) {
+async function assertHatIsAvailable(hat: HatIdentity, ignoredId?: string) {
   const conflictingRoleSafe = await getConflictingHatStewardRoleSafe(
-    hatId,
+    hat,
     ignoredId,
   );
 
@@ -124,7 +143,7 @@ export async function saveHatStewardRoleSafe(formData: FormData) {
   const db = getDb();
 
   if (id) {
-    await assertHatIsAvailable(hat.id, id);
+    await assertHatIsAvailable(hat, id);
 
     await db
       .update(hatStewardRoleSafes)
@@ -147,29 +166,26 @@ export async function saveHatStewardRoleSafe(formData: FormData) {
       summary: "Updated Hat Steward role Safe",
     });
   } else {
-    const existingRoleSafe = await getConflictingHatStewardRoleSafe(hat.id);
-    const [roleSafe] = await db
-      .insert(hatStewardRoleSafes)
-      .values({
-        chainId: gnosis.id,
-        hatId: hat.id,
-        hatLabel: hat.label,
-        hatPrettyId: hat.prettyId,
-        notes: notes || null,
-        safeAddress,
-      })
-      .onConflictDoUpdate({
-        set: {
-          archivedAt: null,
-          chainId: gnosis.id,
-          hatLabel: hat.label,
-          hatPrettyId: hat.prettyId,
-          notes: notes || null,
-          safeAddress,
-        },
-        target: hatStewardRoleSafes.hatId,
-      })
-      .returning();
+    const existingRoleSafe = await getConflictingHatStewardRoleSafe(hat);
+    const values = {
+      archivedAt: null,
+      chainId: gnosis.id,
+      hatId: hat.id,
+      hatLabel: hat.label,
+      hatPrettyId: hat.prettyId,
+      notes: notes || null,
+      safeAddress,
+    };
+    const [roleSafe] = existingRoleSafe
+      ? await db
+          .update(hatStewardRoleSafes)
+          .set(values)
+          .where(eq(hatStewardRoleSafes.id, existingRoleSafe.id))
+          .returning()
+      : await db
+          .insert(hatStewardRoleSafes)
+          .values(values)
+          .returning();
 
     await writeAuditEvent({
       action: existingRoleSafe ? "update" : "create",

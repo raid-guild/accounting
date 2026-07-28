@@ -129,11 +129,17 @@ test.describe("navigation feedback", () => {
     await page.getByRole("button", { name: "DAO", exact: true }).click();
     await page.getByRole("link", { name: "Hat Stewards", exact: true }).click();
 
+    const loadingPage = page.locator(
+      'main[aria-label="Loading Hat Stewards"][aria-busy="true"]',
+    );
+
     await expect(previousPageMarker).not.toBeVisible({ timeout: 1_500 });
+    await expect(loadingPage).toBeVisible();
     await expect(page).toHaveURL(/\/hat-stewards$/);
     await expect(
       page.locator("main").getByRole("heading", { name: "Hat Stewards" }),
     ).toBeVisible();
+    await expect(loadingPage).not.toBeVisible();
   });
 });
 

@@ -44,9 +44,15 @@ The initial `v0.1.0` tag records the pre-workflow production baseline at commit
    confirm that the tag does not already exist locally or on the remote:
 
    ```bash
-   git tag --list v0.2.0
-   git ls-remote --tags origin refs/tags/v0.2.0
+   TAG=v0.2.0
+   test "$(git branch --show-current)" = "main"
+   test "$(node -p "require('./package.json').version")" = "${TAG#v}"
+   test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+   test -z "$(git tag --list "$TAG")"
+   test -z "$(git ls-remote --tags origin "refs/tags/$TAG")"
    ```
+
+   Each command exits nonzero when a release precondition is not satisfied.
 
 ## Create and Verify the Tag
 
