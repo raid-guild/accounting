@@ -162,6 +162,17 @@ test.describe("responsive dashboard smoke", () => {
       const main = page.locator("main");
       await expect(main).toBeVisible();
 
+      if (check.path === "/hat-stewards" && check.role === "member") {
+        const roleCards = main.locator("article");
+        const roleCardCount = await roleCards.count();
+
+        if (roleCardCount > 0) {
+          await expect(main.getByText(/^Lifetime earnings:/)).toHaveCount(
+            roleCardCount,
+          );
+        }
+      }
+
       if (check.role) {
         await expect(page.locator("header")).toBeVisible();
         await expectClickable(page.getByRole("button", { name: /0x0000/i }));

@@ -1,6 +1,7 @@
 import {
   BadgeDollarSign,
   ExternalLink,
+  History,
   ListChecks,
   ShieldCheck,
   Wallet,
@@ -24,10 +25,13 @@ import {
   type HatStewardRoleSafe,
 } from "@/lib/hat-stewards/role-safes";
 import {
+  getLifetimeEarningsForStreams,
   listIncomingStreamsByReceiver,
   listStreamTokenPairsByReceiver,
   getStreamRunwayForStreams,
   getUnwrappableBalancesForStreams,
+  type HatStewardLifetimeEarnings,
+  type HatStewardLifetimeEarningsResult,
   type HatStewardStream,
   type HatStewardUnwrappableBalance,
 } from "@/lib/hat-stewards/streams";
@@ -171,6 +175,33 @@ function getUnwrappableBalanceSummary({
   };
 }
 
+function getLifetimeEarningsSummary(
+  earnings: HatStewardLifetimeEarnings[],
+) {
+  if (earnings.length === 0) {
+    return { detail: undefined, value: "No earnings yet" };
+  }
+
+  if (earnings.length === 1) {
+    const [earning] = earnings;
+
+    return {
+      detail: undefined,
+      value: `${formatTokenAmount(earning.amount)} ${earning.tokenSymbol}`,
+    };
+  }
+
+  return {
+    detail: earnings
+      .map(
+        (earning) =>
+          `${formatTokenAmount(earning.amount)} ${earning.tokenSymbol}`,
+      )
+      .join(", "),
+    value: "Mixed tokens",
+  };
+}
+
 function parseHatStewardModal(value: string | string[] | undefined) {
   const modal = getQueryValue(value);
 
@@ -298,10 +329,14 @@ function ClaimingStreamGuide() {
 }
 
 function RoleStreamCard({
+  lifetimeEarnings,
+  lifetimeEarningsAvailable,
   unwrappableBalances,
   roleSafe,
   streams,
 }: {
+  lifetimeEarnings: HatStewardLifetimeEarnings[];
+  lifetimeEarningsAvailable: boolean;
   unwrappableBalances: HatStewardUnwrappableBalance[];
   roleSafe: HatStewardRoleSafe;
   streams: HatStewardStream[];
@@ -310,6 +345,12 @@ function RoleStreamCard({
     balances: unwrappableBalances,
     streams,
   });
+  const lifetimeEarningsSummary = lifetimeEarningsAvailable
+    ? getLifetimeEarningsSummary(lifetimeEarnings)
+    : {
+        detail: undefined,
+        value: "Unavailable",
+      };
 
   return (
     <article className="rounded-lg border border-border bg-card p-5 shadow-sm">
@@ -403,6 +444,19 @@ function RoleStreamCard({
           No active incoming Superfluid streams found.
         </div>
       )}
+
+      <div className="mt-3 flex items-start gap-1.5 px-1 text-xs text-muted-foreground">
+        <History className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+        <p>
+          Lifetime earnings:{" "}
+          <span className="font-medium text-foreground">
+            {lifetimeEarningsSummary.value}
+          </span>
+          {lifetimeEarningsSummary.detail
+            ? ` · ${lifetimeEarningsSummary.detail}`
+            : null}
+        </p>
+      </div>
     </article>
   );
 }
@@ -448,9 +502,23 @@ export default async function HatStewardsPage({
     streamTokenPairsResult.status === "ready"
       ? streamTokenPairsResult.tokenPairs
       : activeStreamTokenPairs;
-  const [runwayResult, unwrappableBalancesResult] = await Promise.all([
+  const lifetimeEarningsRequest: Promise<HatStewardLifetimeEarningsResult> =
+    streamTokenPairsResult.status === "ready"
+      ? getLifetimeEarningsForStreams(streamTokenPairsResult.tokenPairs)
+      : Promise.resolve({
+          earningsByReceiver: new Map(),
+          message:
+            "Lifetime earnings are unavailable because historical stream data could not be loaded.",
+          status: "unavailable",
+        });
+  const [
+    runwayResult,
+    unwrappableBalancesResult,
+    lifetimeEarningsResult,
+  ] = await Promise.all([
     getStreamRunwayForStreams(allActiveStreams),
     getUnwrappableBalancesForStreams(streamTokenPairs),
+    lifetimeEarningsRequest,
   ]);
   const projectedQuarter = getProjectedQuarterSummary(allActiveStreams);
 
@@ -529,6 +597,11 @@ export default async function HatStewardsPage({
             {unwrappableBalancesResult.message}
           </div>
         ) : null}
+        {lifetimeEarningsResult.status === "unavailable" ? (
+          <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+            {lifetimeEarningsResult.message}
+          </div>
+        ) : null}
 
         <section className="grid gap-4">
           <div>
@@ -541,6 +614,14 @@ export default async function HatStewardsPage({
               {activeRoleSafes.map((roleSafe) => (
                 <RoleStreamCard
                   key={roleSafe.id}
+                  lifetimeEarnings={
+                    lifetimeEarningsResult.earningsByReceiver.get(
+                      roleSafe.safeAddress.toLowerCase(),
+                    ) ?? []
+                  }
+                  lifetimeEarningsAvailable={
+                    lifetimeEarningsResult.status === "ready"
+                  }
                   roleSafe={roleSafe}
                   streams={
                     streamsResult.streamsByReceiver.get(

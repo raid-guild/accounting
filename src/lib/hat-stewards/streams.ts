@@ -52,6 +52,24 @@ type SuperfluidSnapshotResponse = {
   errors?: { message: string }[];
 };
 
+type SuperfluidLifetimeEarningsResponse = {
+  data?: {
+    accountTokenSnapshots: {
+      account: { id: string };
+      id: string;
+      token: {
+        decimals: number;
+        id: string;
+        symbol: string;
+      };
+      totalAmountStreamedInUntilUpdatedAt: string;
+      totalInflowRate: string;
+      updatedAtTimestamp: string;
+    }[];
+  };
+  errors?: { message: string }[];
+};
+
 type SuperfluidStreamRow = NonNullable<
   SuperfluidStreamResponse["data"]
 >["streams"][number];
@@ -124,6 +142,24 @@ export type HatStewardUnwrappableBalancesResult =
       status: "unavailable";
     };
 
+export type HatStewardLifetimeEarnings = {
+  amount: number;
+  tokenAddress: Address;
+  tokenDecimals: number;
+  tokenSymbol: string;
+};
+
+export type HatStewardLifetimeEarningsResult =
+  | {
+      earningsByReceiver: Map<string, HatStewardLifetimeEarnings[]>;
+      status: "ready";
+    }
+  | {
+      earningsByReceiver: Map<string, HatStewardLifetimeEarnings[]>;
+      message: string;
+      status: "unavailable";
+    };
+
 function getSuperfluidEndpoint() {
   return process.env.SUPERFLUID_SUBGRAPH_URL ?? DEFAULT_SUPERFLUID_ENDPOINT;
 }
@@ -168,6 +204,21 @@ function getCurrentSnapshotBalanceRaw(
     BigInt(snapshot.totalNetFlowRate) * elapsed;
 
   return currentBalance > BigInt(0) ? currentBalance : BigInt(0);
+}
+
+function getCurrentLifetimeEarningsRaw(
+  snapshot: NonNullable<
+    SuperfluidLifetimeEarningsResponse["data"]
+  >["accountTokenSnapshots"][number],
+  nowSeconds: bigint,
+) {
+  const updatedAt = BigInt(snapshot.updatedAtTimestamp);
+  const elapsed = nowSeconds > updatedAt ? nowSeconds - updatedAt : BigInt(0);
+
+  return (
+    BigInt(snapshot.totalAmountStreamedInUntilUpdatedAt) +
+    BigInt(snapshot.totalInflowRate) * elapsed
+  );
 }
 
 export async function listIncomingStreamsByReceiver(
@@ -510,4 +561,87 @@ export async function getUnwrappableBalancesForStreams(
   }
 
   return { balancesByReceiver, status: "ready" };
+}
+
+export async function getLifetimeEarningsForStreams(
+  tokenPairs: HatStewardStreamTokenPair[],
+): Promise<HatStewardLifetimeEarningsResult> {
+  const earningsByReceiver = new Map<string, HatStewardLifetimeEarnings[]>();
+  const snapshotIds = Array.from(
+    new Set(
+      tokenPairs.map((tokenPair) => {
+        const receiver = tokenPair.receiver.toLowerCase();
+
+        earningsByReceiver.set(receiver, []);
+        return `${receiver}-${tokenPair.tokenAddress.toLowerCase()}`;
+      }),
+    ),
+  );
+
+  if (snapshotIds.length === 0) {
+    return { earningsByReceiver, status: "ready" };
+  }
+
+  const response = await fetch(getSuperfluidEndpoint(), {
+    body: JSON.stringify({
+      query: `
+        query HatStewardLifetimeEarnings($ids: [String!]!) {
+          accountTokenSnapshots(first: 1000, where: { id_in: $ids }) {
+            id
+            totalAmountStreamedInUntilUpdatedAt
+            totalInflowRate
+            updatedAtTimestamp
+            account {
+              id
+            }
+            token {
+              id
+              symbol
+              decimals
+            }
+          }
+        }
+      `,
+      variables: { ids: snapshotIds },
+    }),
+    headers: { "content-type": "application/json" },
+    next: { revalidate: 300 },
+    method: "POST",
+  });
+
+  if (!response.ok) {
+    return {
+      earningsByReceiver,
+      message: `Superfluid lifetime earnings request failed: ${response.status}`,
+      status: "unavailable",
+    };
+  }
+
+  const body = (await response.json()) as SuperfluidLifetimeEarningsResponse;
+
+  if (body.errors?.length) {
+    return {
+      earningsByReceiver,
+      message: body.errors.map((error) => error.message).join("; "),
+      status: "unavailable",
+    };
+  }
+
+  const nowSeconds = BigInt(Math.floor(Date.now() / 1000));
+
+  for (const snapshot of body.data?.accountTokenSnapshots ?? []) {
+    const receiver = snapshot.account.id.toLowerCase();
+    const receiverEarnings = earningsByReceiver.get(receiver) ?? [];
+    const amountRaw = getCurrentLifetimeEarningsRaw(snapshot, nowSeconds);
+
+    receiverEarnings.push({
+      amount: getTokenAmount(amountRaw, snapshot.token.decimals),
+      tokenAddress: getAddress(snapshot.token.id),
+      tokenDecimals: snapshot.token.decimals,
+      tokenSymbol: snapshot.token.symbol,
+    });
+    earningsByReceiver.set(receiver, receiverEarnings);
+  }
+
+  return { earningsByReceiver, status: "ready" };
 }
