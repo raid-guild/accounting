@@ -1,11 +1,24 @@
 import "server-only";
 
-import { toDecimalHatPrettyId } from "@/lib/hat-stewards/hat-ids";
+import {
+  getHatIdentityKeys,
+  toDecimalHatPrettyId,
+} from "@/lib/hat-stewards/hat-ids";
+import {
+  parseHatMetadata,
+  parseHatModuleAuthorities,
+  type HatMetadata,
+  type HatModuleSafeAuthority,
+  type HatRoleDetails,
+} from "@/lib/hat-stewards/hat-metadata";
 
 const DEFAULT_TREE_ID = 92;
 const DEFAULT_CHAIN_ID = 100;
 const DEFAULT_HATS_APP_BASE_URL = "https://app.hatsprotocol.xyz";
+const DEFAULT_HATS_API_URL =
+  "https://hats-api-production.up.railway.app/graphql";
 const DEFAULT_IPFS_GATEWAY_URL = "https://ipfs.io/ipfs";
+const HATS_REQUEST_TIMEOUT_MS = 10_000;
 const METADATA_FETCH_CONCURRENCY = 12;
 
 type HatsGraphResponse = {
@@ -24,13 +37,17 @@ type HatsGraphResponse = {
   errors?: { message: string }[];
 };
 
-type HatMetadataResponse = {
+type HatDetailsGraphResponse = {
   data?: {
-    description?: string;
-    name?: string;
+    tree?: {
+      hats: {
+        details: string;
+        id: string;
+        prettyId: string;
+      }[];
+    } | null;
   };
-  description?: string;
-  name?: string;
+  errors?: { message: string }[];
 };
 
 export type HatOption = {
@@ -46,6 +63,22 @@ export type HatOption = {
 export type HatOptionsResult =
   | { hats: HatOption[]; status: "ready" }
   | { hats: HatOption[]; message: string; status: "unavailable" };
+
+export type HatRoleDetailsResult =
+  | {
+      detailsByPrettyId: Map<string, HatRoleDetails>;
+      status: "ready";
+    }
+  | {
+      detailsByPrettyId: Map<string, HatRoleDetails>;
+      message: string;
+      status: "unavailable";
+    };
+
+type HatRoleDetailsTarget = {
+  label: string;
+  prettyId: string;
+};
 
 function getHatsSubgraphUrl() {
   return process.env.HATS_SUBGRAPH_URL ?? "";
@@ -102,6 +135,10 @@ function getHatsAppBaseUrl() {
   return process.env.HATS_APP_BASE_URL ?? DEFAULT_HATS_APP_BASE_URL;
 }
 
+function getHatsApiUrl() {
+  return process.env.HATS_API_URL ?? DEFAULT_HATS_API_URL;
+}
+
 function getIpfsGatewayUrl() {
   return process.env.HATS_IPFS_GATEWAY_URL ?? DEFAULT_IPFS_GATEWAY_URL;
 }
@@ -120,7 +157,7 @@ function getIpfsMetadataUrl(uri: string) {
   return null;
 }
 
-async function resolveHatMetadataName(details: string) {
+async function resolveHatMetadata(details: string) {
   const metadataUrl = getIpfsMetadataUrl(details.trim());
 
   if (!metadataUrl) {
@@ -130,19 +167,76 @@ async function resolveHatMetadataName(details: string) {
   try {
     const response = await fetch(metadataUrl, {
       next: { revalidate: 300 },
+      signal: AbortSignal.timeout(HATS_REQUEST_TIMEOUT_MS),
     });
 
     if (!response.ok) {
       return null;
     }
 
-    const body = (await response.json()) as HatMetadataResponse;
-    const name = body.data?.name ?? body.name;
-
-    return name?.trim() || null;
+    return parseHatMetadata(await response.json());
   } catch {
     return null;
   }
+}
+
+async function resolveHatModuleAuthorities(hatId: string) {
+  if (getChainId() !== 100) {
+    return [];
+  }
+
+  try {
+    const response = await fetch(getHatsApiUrl(), {
+      body: JSON.stringify({
+        query: `
+          query GetModuleAuthorities($id: ID!) {
+            Gno_hatAuthority(id: $id) {
+              hsgOwner {
+                safe
+              }
+              hsgSigner {
+                safe
+              }
+              hsgV2Owner {
+                safe
+              }
+              hsgV2Signer {
+                safe
+              }
+            }
+          }
+        `,
+        variables: { id: hatId },
+      }),
+      headers: { "content-type": "application/json" },
+      next: { revalidate: 300 },
+      method: "POST",
+      signal: AbortSignal.timeout(HATS_REQUEST_TIMEOUT_MS),
+    });
+
+    if (!response.ok) {
+      return [];
+    }
+
+    return parseHatModuleAuthorities(await response.json());
+  } catch {
+    return [];
+  }
+}
+
+function getSafeAuthorityItem(
+  authority: HatModuleSafeAuthority,
+  roleName: string,
+) {
+  const safe = authority.safeAddress;
+
+  return {
+    label:
+      authority.kind === "safe-owner"
+        ? `Edit Safe multisig for ${roleName}`
+        : `Safe access for ${roleName}`,
+    link: `https://app.safe.global/home?safe=gno:${safe}`,
+  };
 }
 
 async function mapWithConcurrency<TValue, TResult>(
@@ -177,17 +271,19 @@ function getTreeEntityId(treeId: number) {
   return `0x${treeId.toString(16).padStart(8, "0")}`;
 }
 
-async function getHatLabel(details: string, prettyId: string) {
+function getHatLabel(
+  details: string,
+  prettyId: string,
+  metadata: HatMetadata | null,
+) {
   const cleanDetails = details.trim();
 
   if (!cleanDetails) {
     return `Hat ${prettyId}`;
   }
 
-  const metadataName = await resolveHatMetadataName(cleanDetails);
-
-  if (metadataName) {
-    return metadataName;
+  if (metadata?.name) {
+    return metadata.name;
   }
 
   if (cleanDetails.startsWith("ipfs://")) {
@@ -284,11 +380,12 @@ export async function listHatOptions(): Promise<HatOptionsResult> {
         toDecimalHatPrettyId(hat.prettyId) ??
         toDecimalHatPrettyId(hat.id) ??
         hat.prettyId;
+      const metadata = await resolveHatMetadata(hat.details);
 
       return {
         currentSupply: Number(hat.currentSupply),
         id: hat.id,
-        label: await getHatLabel(hat.details, prettyId),
+        label: getHatLabel(hat.details, prettyId, metadata),
         prettyId,
         status: hat.status,
         url: getHatUrl({ chainId, prettyId, treeId }),
@@ -301,6 +398,143 @@ export async function listHatOptions(): Promise<HatOptionsResult> {
     hats,
     status: "ready",
   };
+}
+
+export async function listHatRoleDetails(
+  targets: readonly HatRoleDetailsTarget[],
+): Promise<HatRoleDetailsResult> {
+  const detailsByPrettyId = new Map<string, HatRoleDetails>();
+  const targetKeys = getHatIdentityKeys(
+    targets.map((target) => target.prettyId),
+  );
+  const roleNamesByPrettyId = new Map(
+    targets.map((target) => [
+      toDecimalHatPrettyId(target.prettyId) ?? target.prettyId,
+      target.label,
+    ]),
+  );
+
+  if (targetKeys.size === 0) {
+    return { detailsByPrettyId, status: "ready" };
+  }
+
+  const endpoint = getHatsSubgraphUrl();
+
+  if (!endpoint) {
+    return {
+      detailsByPrettyId,
+      message: "Set HATS_SUBGRAPH_URL to fetch Hat role details.",
+      status: "unavailable",
+    };
+  }
+
+  let response: Response;
+
+  try {
+    response = await fetch(endpoint, {
+      body: JSON.stringify({
+        query: `
+          query RaidGuildHatRoleDetails($treeId: ID!) {
+            tree(id: $treeId) {
+              hats(first: 500, orderBy: id, orderDirection: asc) {
+                id
+                prettyId
+                details
+              }
+            }
+          }
+        `,
+        variables: { treeId: getTreeEntityId(getTreeId()) },
+      }),
+      headers: getHatsSubgraphHeaders(),
+      next: { revalidate: 300 },
+      method: "POST",
+      signal: AbortSignal.timeout(HATS_REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    return {
+      detailsByPrettyId,
+      message: "Hats role details request failed.",
+      status: "unavailable",
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      detailsByPrettyId,
+      message: `Hats role details request failed: ${response.status}`,
+      status: "unavailable",
+    };
+  }
+
+  let body: HatDetailsGraphResponse;
+
+  try {
+    body = (await response.json()) as HatDetailsGraphResponse;
+  } catch {
+    return {
+      detailsByPrettyId,
+      message: "Hats role details returned an invalid response.",
+      status: "unavailable",
+    };
+  }
+
+  if (body.errors?.length) {
+    return {
+      detailsByPrettyId,
+      message: body.errors.map((error) => error.message).join("; "),
+      status: "unavailable",
+    };
+  }
+
+  const matchingHats = (body.data?.tree?.hats ?? []).filter((hat) =>
+    Array.from(getHatIdentityKeys([hat.id, hat.prettyId])).some((key) =>
+      targetKeys.has(key),
+    ),
+  );
+  const resolvedDetails = await mapWithConcurrency(
+    matchingHats,
+    METADATA_FETCH_CONCURRENCY,
+    async (hat) => {
+      const [metadata, moduleAuthorities] = await Promise.all([
+        resolveHatMetadata(hat.details),
+        resolveHatModuleAuthorities(hat.id),
+      ]);
+
+      return {
+        metadata,
+        moduleAuthorities,
+        prettyId:
+          toDecimalHatPrettyId(hat.prettyId) ??
+          toDecimalHatPrettyId(hat.id) ??
+          hat.prettyId,
+      };
+    },
+  );
+
+  for (const { metadata, moduleAuthorities, prettyId } of resolvedDetails) {
+    const roleName =
+      roleNamesByPrettyId.get(prettyId) ?? metadata?.name ?? `Hat ${prettyId}`;
+    const authorities = [
+      ...moduleAuthorities.map((authority) =>
+        getSafeAuthorityItem(authority, roleName),
+      ),
+      ...(metadata?.authorities ?? []),
+    ];
+    const responsibilities = metadata?.responsibilities ?? [];
+
+    if (
+      authorities.length > 0 ||
+      responsibilities.length > 0
+    ) {
+      detailsByPrettyId.set(prettyId, {
+        authorities,
+        responsibilities,
+      });
+    }
+  }
+
+  return { detailsByPrettyId, status: "ready" };
 }
 
 export function getHatUrlFromPrettyId(prettyId: string) {
