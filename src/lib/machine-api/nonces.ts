@@ -16,16 +16,16 @@ export async function consumeMachineApiNonce({
   delegatorAddress,
   expiresAt,
   nonce,
-  quarterId,
-  reportSlice,
+  requestScope,
 }: {
   agentAddress: string;
   delegatorAddress: string;
   expiresAt: Date;
   nonce: string;
-  quarterId: string;
-  reportSlice: string;
+  requestScope: string;
 }) {
+  // Keep populating the legacy report_slice column so this application version
+  // can run safely before or after the compatibility migration is applied.
   const result = await getDb().execute<{ nonce: string }>(sql`
     with cleanup as (
       delete from machine_api_request_nonces
@@ -35,7 +35,6 @@ export async function consumeMachineApiNonce({
       nonce,
       agent_address,
       delegator_address,
-      quarter_id,
       report_slice,
       expires_at
     )
@@ -43,8 +42,7 @@ export async function consumeMachineApiNonce({
       ${nonce},
       ${agentAddress},
       ${delegatorAddress},
-      ${quarterId},
-      ${reportSlice},
+      ${requestScope},
       ${expiresAt}
     )
     on conflict (nonce) do nothing

@@ -21,6 +21,11 @@ guidance. Stablecoin allocation targets 25% stables and 75% other assets, with a
 Hat Steward views show mapped role Safes, link each Safe to its Hats Protocol
 role, and display active incoming Superfluid streams projected by quarter.
 
+Paid machine endpoints expose published reports and complete active Hat Steward
+snapshots to delegated agents acting for current RaidGuild members. Capability,
+payment, signature, privacy, and provenance metadata is published at
+`/.well-known/agents.json`, with an LLM-readable index at `/llms.txt`.
+
 ## Architecture
 
 - Next.js App Router renders the wallet-gated dashboard.
@@ -91,6 +96,7 @@ Keep machine-specific proxy hostnames and URLs out of committed source.
 - `pnpm build`: create a production build.
 - `pnpm start`: run the production build.
 - `pnpm lint`: run ESLint.
+- `pnpm test:unit`: run the Node unit test suite.
 - `pnpm test:e2e`: run Playwright responsive smoke tests.
 - `pnpm test:e2e:install`: install the Playwright Chromium browser.
 - `pnpm db:generate`: generate Drizzle SQL migrations from the schema.
@@ -128,6 +134,16 @@ local-only mock session endpoint for member, cleric, and admin route coverage.
 That endpoint returns 404 unless `E2E_AUTH_ENABLED=true` and the app is not
 running in production.
 
+## Contributor Workflow
+
+Before implementation, review, or publication work, follow the
+[session workflow](docs/session-workflow.md). It defines repository-specific
+planning, verification, privacy, migration, independent-review, approval, and
+closeout gates.
+
+When handling pull-request feedback, also follow the
+[PR review comment workflow](docs/pr-review-workflow.md).
+
 ## Release Tagging
 
 Releases use reviewed, annotated Semantic Versioning tags on `main`. Follow the
@@ -158,6 +174,10 @@ RaidGuild member access is checked with `DAO_SHARE_TOKEN_ADDRESS`, the DAOhaus/B
 `ANGRY_DWARF_HAT_ID` can be provided as a decimal or hex string and requires `HATS_CONTRACT_ADDRESS` to function.
 `HATS_SUBGRAPH_URL` enables the Hat Stewards admin picker and role metadata. `HATS_SUBGRAPH_AUTH_TOKEN` is optional and is sent as an `Authorization: Bearer ...` header for private or API-keyed subgraphs. `HAT_STEWARDS_TREE_ID` defaults to `92` for the RaidGuild tree, and `HAT_STEWARDS_CHAIN_ID` defaults to `100` for Gnosis. `HATS_API_URL` defaults to the public Hats API used to resolve live module authorities. `HATS_IPFS_GATEWAY_URL` defaults to `https://ipfs.io/ipfs` and is used to resolve Hat metadata names, authorities, and responsibilities.
 `SUPERFLUID_SUBGRAPH_URL` defaults to Superfluid's public Gnosis endpoint and powers Hat Steward incoming streams, claimable balances, and lifetime streamed-in totals.
+
+`X402_ACCOUNTING_ENDPOINT_PRICE` sets the universal price for every paid
+accounting machine endpoint. The report and Hat Steward capabilities share the
+configured x402 network, facilitator, payee, timeout, and endpoint price.
 
 `ENCRYPTION_KEY` must be a base64-encoded 32-byte key. Multiple-key rotation requires stable `key-id:base64-key` entries. To generate a local development key:
 

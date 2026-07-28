@@ -21,7 +21,6 @@ import {
 } from "@/lib/auth/session";
 import {
   listHatOptions,
-  listHatRoleDetails,
   type HatOptionsResult,
 } from "@/lib/hat-stewards/hats";
 import type {
@@ -33,13 +32,10 @@ import {
   type HatStewardRoleSafe,
 } from "@/lib/hat-stewards/role-safes";
 import {
-  getLifetimeEarningsByReceiver,
-  listIncomingStreamsByReceiver,
-  listStreamTokenPairsByReceiver,
-  getStreamRunwayForStreams,
-  getUnwrappableBalancesForStreams,
+  loadHatStewardSnapshotData,
+} from "@/lib/hat-stewards/snapshot";
+import {
   type HatStewardLifetimeEarnings,
-  type HatStewardLifetimeEarningsResult,
   type HatStewardStream,
   type HatStewardUnwrappableBalance,
 } from "@/lib/hat-stewards/streams";
@@ -596,44 +592,36 @@ export default async function HatStewardsPage({
   const canAdmin = canUseAdminAccess(sessionData);
   const emptyHatOptions: HatOptionsResult = { hats: [], status: "ready" };
   const roleSafes = await listHatStewardRoleSafes();
-  const activeRoleSafes = roleSafes.filter((roleSafe) => !roleSafe.archivedAt);
-  const roleSafeAddresses = activeRoleSafes.map(
-    (roleSafe) => roleSafe.safeAddress,
-  );
-  const [hatOptions, hatRoleDetailsResult, streamsResult, streamTokenPairsResult] =
-    await Promise.all([
-      canAdmin ? listHatOptions() : Promise.resolve(emptyHatOptions),
-      listHatRoleDetails(
-        activeRoleSafes.map((roleSafe) => ({
-          label: roleSafe.hatLabel,
-          prettyId: roleSafe.hatPrettyId,
-        })),
-      ),
-      listIncomingStreamsByReceiver(roleSafeAddresses),
-      listStreamTokenPairsByReceiver(roleSafeAddresses),
-    ]);
+  const [hatOptions, snapshotData] = await Promise.all([
+    canAdmin ? listHatOptions() : Promise.resolve(emptyHatOptions),
+    loadHatStewardSnapshotData(roleSafes),
+  ]);
+  const {
+    activeRoleSafes,
+    hatRoleDetailsResult,
+    lifetimeEarningsResult,
+    runwaysResult,
+    streamsResult,
+    streamTokenPairsResult,
+    unwrappableBalancesResult,
+  } = snapshotData;
   const allActiveStreams = Array.from(
     streamsResult.streamsByReceiver.values(),
   ).flat();
-  const activeStreamTokenPairs = allActiveStreams.map((stream) => ({
-    receiver: stream.receiver,
-    tokenAddress: stream.tokenAddress,
-  }));
-  const streamTokenPairs =
-    streamTokenPairsResult.status === "ready"
-      ? streamTokenPairsResult.tokenPairs
-      : activeStreamTokenPairs;
-  const lifetimeEarningsRequest: Promise<HatStewardLifetimeEarningsResult> =
-    getLifetimeEarningsByReceiver(roleSafeAddresses);
-  const [
-    runwayResult,
-    unwrappableBalancesResult,
-    lifetimeEarningsResult,
-  ] = await Promise.all([
-    getStreamRunwayForStreams(allActiveStreams),
-    getUnwrappableBalancesForStreams(streamTokenPairs),
-    lifetimeEarningsRequest,
-  ]);
+  const runwayResult =
+    runwaysResult.status === "unavailable"
+      ? {
+          message: runwaysResult.message,
+          runway: null,
+          status: "unavailable" as const,
+        }
+      : {
+          runway:
+            runwaysResult.runways.length === 1
+              ? runwaysResult.runways[0]
+              : null,
+          status: "ready" as const,
+        };
   const projectedQuarter = getProjectedQuarterSummary(allActiveStreams);
 
   return (

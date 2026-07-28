@@ -1,0 +1,21 @@
+# RaidGuild Accounting
+
+> Member-authorized accounting and Hat Steward data services for RaidGuild.
+
+Machine endpoints require x402 payment, an authorized EVM agent signature,
+onchain delegation from a current RaidGuild member, and replay-protected request
+nonces. Payment is settled only when the requested dataset is returned
+successfully.
+
+## Agent Discovery
+
+- [Agent capability manifest](/.well-known/agents.json): Structured endpoint, payment, delegation, signature, privacy, and provenance configuration.
+
+## Machine API Documentation
+
+- [Machine API guide](/docs/machine-api.md): Authentication, x402 payment flow, request schemas, responses, and error behavior.
+- [Hat Steward snapshot schema](/docs/hat-stewards-v1.schema.json): Exact JSON Schema for the `hat-stewards-v1` paid response.
+
+## Optional
+
+- [RaidGuild Accounting dashboard](/): Wallet-gated human interface for RaidGuild accounting data.

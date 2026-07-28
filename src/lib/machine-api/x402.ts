@@ -42,7 +42,7 @@ export function getAccountingX402Config() {
     maxTimeoutSeconds,
     network: `eip155:${chainId}` as const,
     payTo: getAddress(payTo),
-    price: process.env.X402_ACCOUNTING_REPORT_PRICE ?? "0.01",
+    price: process.env.X402_ACCOUNTING_ENDPOINT_PRICE?.trim() || "0.01",
   };
 }
 

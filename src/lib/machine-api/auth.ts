@@ -4,7 +4,10 @@ import { getAddress, isAddress, verifyTypedData } from "viem";
 
 import { hasDaoShares } from "@/lib/auth/permissions";
 import { consumeMachineApiNonce } from "@/lib/machine-api/nonces";
-import { getDelegationRegistryConfig, getRegistryDelegator } from "@/lib/machine-api/registry";
+import {
+  getDelegationRegistryConfig,
+  getRegistryDelegator,
+} from "@/lib/machine-api/registry";
 import {
   isMachineReportSlice,
   type MachineReportSlice,
@@ -26,12 +29,28 @@ export type VerifiedMachineApiRequest = {
   reportSlice: MachineReportSlice;
 };
 
+export type VerifiedMachineCapabilityRequest = Omit<
+  VerifiedMachineApiRequest,
+  "reportSlice"
+>;
+
+export type MachineCapabilityAuthDependencies = {
+  consumeNonce?: typeof consumeMachineApiNonce;
+  getDelegator?: typeof getRegistryDelegator;
+  hasShares?: typeof hasDaoShares;
+  nowSeconds?: () => number;
+  verifySignature?: typeof verifyTypedData;
+};
+
 export class MachineApiAuthError extends Error {
+  status: number;
+
   constructor(
     message: string,
-    public status = 401,
+    status = 401,
   ) {
     super(message);
+    this.status = status;
     this.name = "MachineApiAuthError";
   }
 }
@@ -44,6 +63,20 @@ const ACCOUNTING_DATA_REQUEST_TYPES = {
     { name: "resource", type: "string" },
     { name: "quarterId", type: "string" },
     { name: "reportSlice", type: "string" },
+    { name: "nonce", type: "string" },
+    { name: "expiresAt", type: "uint256" },
+    { name: "chainId", type: "uint256" },
+  ],
+} as const;
+
+const RAIDGUILD_DATA_REQUEST_TYPES = {
+  RaidGuildDataRequest: [
+    { name: "agent", type: "address" },
+    { name: "delegator", type: "address" },
+    { name: "method", type: "string" },
+    { name: "resource", type: "string" },
+    { name: "capabilityId", type: "string" },
+    { name: "schemaVersion", type: "string" },
     { name: "nonce", type: "string" },
     { name: "expiresAt", type: "uint256" },
     { name: "chainId", type: "uint256" },
@@ -68,15 +101,29 @@ function normalizeAddress(value: unknown, field: string) {
   return getAddress(address);
 }
 
-function parseExpiry(value: unknown) {
+function parseExpiry(
+  value: unknown,
+  maxFutureSeconds?: number,
+  nowSeconds = Math.floor(Date.now() / 1000),
+) {
   const expiresAt = Number(value);
 
   if (!Number.isInteger(expiresAt) || expiresAt <= 0) {
     throw new MachineApiAuthError("expiresAt must be a Unix timestamp.", 400);
   }
 
-  if (expiresAt <= Math.floor(Date.now() / 1000)) {
+  if (expiresAt <= nowSeconds) {
     throw new MachineApiAuthError("Machine API request has expired.", 401);
+  }
+
+  if (
+    maxFutureSeconds &&
+    expiresAt > nowSeconds + maxFutureSeconds
+  ) {
+    throw new MachineApiAuthError(
+      `expiresAt must be within ${maxFutureSeconds} seconds.`,
+      400,
+    );
   }
 
   return {
@@ -96,6 +143,19 @@ function parseSignature(value: unknown) {
   }
 
   return signature as `0x${string}`;
+}
+
+function parseNonce(value: unknown) {
+  const nonce = requireString(value, "nonce");
+
+  if (!/^[A-Za-z0-9._:-]{1,128}$/.test(nonce)) {
+    throw new MachineApiAuthError(
+      "nonce must be 1-128 ASCII letters, numbers, dots, underscores, colons, or hyphens.",
+      400,
+    );
+  }
+
+  return nonce;
 }
 
 export async function verifyMachineApiRequest({
@@ -118,7 +178,7 @@ export async function verifyMachineApiRequest({
   const registryConfig = getDelegationRegistryConfig();
   const agent = normalizeAddress(auth.agent, "agent");
   const delegator = normalizeAddress(auth.delegator, "delegator");
-  const nonce = requireString(auth.nonce, "nonce");
+  const nonce = parseNonce(auth.nonce);
   const signature = parseSignature(auth.signature);
   const expiresAt = parseExpiry(auth.expiresAt);
 
@@ -167,8 +227,7 @@ export async function verifyMachineApiRequest({
     delegatorAddress: delegator,
     expiresAt: expiresAt.date,
     nonce,
-    quarterId,
-    reportSlice,
+    requestScope: reportSlice,
   });
 
   return {
@@ -180,4 +239,99 @@ export async function verifyMachineApiRequest({
   };
 }
 
-export { ACCOUNTING_DATA_REQUEST_TYPES };
+export async function verifyMachineCapabilityRequest({
+  auth,
+  beforeConsumeNonce,
+  capabilityId,
+  dependencies = {},
+  method,
+  resource,
+  schemaVersion,
+}: {
+  auth: MachineApiAuthPayload;
+  beforeConsumeNonce?: (
+    request: VerifiedMachineCapabilityRequest,
+  ) => Promise<void>;
+  capabilityId: string;
+  dependencies?: MachineCapabilityAuthDependencies;
+  method: string;
+  resource: string;
+  schemaVersion: string;
+}): Promise<VerifiedMachineCapabilityRequest> {
+  const registryConfig = getDelegationRegistryConfig();
+  const agent = normalizeAddress(auth.agent, "agent");
+  const delegator = normalizeAddress(auth.delegator, "delegator");
+  const nonce = parseNonce(auth.nonce);
+  const signature = parseSignature(auth.signature);
+  const expiresAt = parseExpiry(
+    auth.expiresAt,
+    300,
+    dependencies.nowSeconds?.(),
+  );
+  const verifySignature = dependencies.verifySignature ?? verifyTypedData;
+
+  const validSignature = await verifySignature({
+    address: agent,
+    domain: {
+      chainId: registryConfig.chainId,
+      name: "RaidGuild Machine API",
+      verifyingContract: registryConfig.address,
+      version: "1",
+    },
+    message: {
+      agent,
+      capabilityId,
+      chainId: BigInt(registryConfig.chainId),
+      delegator,
+      expiresAt: expiresAt.timestamp,
+      method,
+      nonce,
+      resource,
+      schemaVersion,
+    },
+    primaryType: "RaidGuildDataRequest",
+    signature,
+    types: RAIDGUILD_DATA_REQUEST_TYPES,
+  }).catch(() => {
+    throw new MachineApiAuthError("Invalid agent signature.");
+  });
+
+  if (!validSignature) {
+    throw new MachineApiAuthError("Invalid agent signature.");
+  }
+
+  const currentDelegator = await (
+    dependencies.getDelegator ?? getRegistryDelegator
+  )(agent);
+
+  if (!currentDelegator || currentDelegator !== delegator) {
+    throw new MachineApiAuthError("Agent is not delegated by this member.");
+  }
+
+  if (!(await (dependencies.hasShares ?? hasDaoShares)(delegator))) {
+    throw new MachineApiAuthError("Delegator is not a current member.", 403);
+  }
+
+  const verified = {
+    agent,
+    delegator,
+    expiresAt: expiresAt.date,
+    nonce,
+  };
+
+  await beforeConsumeNonce?.(verified);
+  await (dependencies.consumeNonce ?? consumeMachineApiNonce)({
+    agentAddress: agent,
+    delegatorAddress: delegator,
+    expiresAt: expiresAt.date,
+    nonce,
+    requestScope: capabilityId,
+  });
+
+  return verified;
+}
+
+export {
+  ACCOUNTING_DATA_REQUEST_TYPES,
+  RAIDGUILD_DATA_REQUEST_TYPES,
+};
