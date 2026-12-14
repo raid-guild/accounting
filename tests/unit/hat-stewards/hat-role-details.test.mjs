@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { listHatRoleDetails } from "../../../src/lib/hat-stewards/hats.ts";
+import {
+  getHatUrlFromPrettyId,
+  listHatRoleDetails,
+} from "../../../src/lib/hat-stewards/hats.ts";
 
 const target = {
   label: "Brand Steward",
@@ -176,4 +179,80 @@ test("marks malformed Hats responses unavailable", () =>
 
     assert.equal(result.status, "unavailable");
     assert.match(result.message, /invalid response/i);
+  }));
+
+test("defaults to the current RaidGuild tree and IPFS gateway", () =>
+  withHatsEnvironment(async () => {
+    const previous = {
+      appBaseUrl: process.env.HATS_APP_BASE_URL,
+      gatewayUrl: process.env.HATS_IPFS_GATEWAY_URL,
+      treeId: process.env.HAT_STEWARDS_TREE_ID,
+    };
+
+    delete process.env.HATS_APP_BASE_URL;
+    process.env.HATS_IPFS_GATEWAY_URL = "";
+    delete process.env.HAT_STEWARDS_TREE_ID;
+
+    try {
+      const metadataUrls = [];
+      const treeIds = [];
+      const result = await listHatRoleDetails(
+        [{ label: "Bard Steward", prettyId: "1822.8" }],
+        async (input, init) => {
+          if (String(input) !== process.env.HATS_SUBGRAPH_URL) {
+            metadataUrls.push(String(input));
+
+            return Response.json({
+              data: {
+                name: "Bard Steward",
+                responsibilities: [{ label: "Track social media metrics" }],
+              },
+            });
+          }
+
+          treeIds.push(JSON.parse(String(init?.body)).variables.treeId);
+
+          return Response.json({
+            data: {
+              tree: {
+                hats: [{
+                  details: "ipfs://bard-steward-cid",
+                  id: "0x0000071e00080000000000000000000000000000000000000000000000000000",
+                  prettyId: "0x0000071e.0008",
+                  status: true,
+                }],
+              },
+            },
+          });
+        },
+      );
+
+      assert.equal(result.status, "ready");
+      assert.deepEqual(treeIds, ["0x0000071e"]);
+      assert.deepEqual(metadataUrls, [
+        "https://ipfs.filebase.io/ipfs/bard-steward-cid",
+      ]);
+      assert.deepEqual(
+        result.detailsByPrettyId.get("1822.8")?.responsibilities,
+        [{ label: "Track social media metrics" }],
+      );
+      assert.equal(
+        getHatUrlFromPrettyId("1822.8"),
+        "https://app.hatsprotocol.xyz/trees/1/1822?hatId=1822.8",
+      );
+    } finally {
+      if (previous.appBaseUrl !== undefined) {
+        process.env.HATS_APP_BASE_URL = previous.appBaseUrl;
+      }
+
+      if (previous.gatewayUrl === undefined) {
+        delete process.env.HATS_IPFS_GATEWAY_URL;
+      } else {
+        process.env.HATS_IPFS_GATEWAY_URL = previous.gatewayUrl;
+      }
+
+      if (previous.treeId !== undefined) {
+        process.env.HAT_STEWARDS_TREE_ID = previous.treeId;
+      }
+    }
   }));

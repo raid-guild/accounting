@@ -211,7 +211,7 @@ function ClericAccessSection({
           </span>
           <div>
             <p className="type-label-sm text-muted-foreground">
-              Angry Dwarf Access
+              Accounting Steward Access
             </p>
             <h2 className="mt-1 text-2xl font-semibold">Clerics</h2>
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">

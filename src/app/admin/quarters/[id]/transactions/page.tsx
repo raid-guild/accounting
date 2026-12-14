@@ -1450,7 +1450,7 @@ function AdminGate() {
       <div className="rounded-lg border border-border bg-card p-6 shadow-sm">
         <h1 className="text-xl font-semibold">Admin access required</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Connect an Angry Dwarf wallet to review quarter transactions.
+          Connect an Accounting Steward wallet to review quarter transactions.
         </p>
         <Link
           href="/admin/quarters"

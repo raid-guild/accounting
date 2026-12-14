@@ -157,7 +157,7 @@ function ManualHatFields() {
           name="manualHatPrettyId"
           required
           className="h-11 rounded-md border border-input bg-background px-3 font-mono text-sm outline-none transition-all focus-visible:ring-2 focus-visible:ring-ring"
-          placeholder="92.1.5.1.5 or 0x0000005c.0001.0005.0001.0005"
+          placeholder="1822.6 or 0x0000071e.0006"
         />
       </label>
       <label className="grid gap-2">
@@ -166,7 +166,7 @@ function ManualHatFields() {
           name="manualHatLabel"
           required
           className="h-11 rounded-md border border-input bg-background px-3 text-sm outline-none transition-all focus-visible:ring-2 focus-visible:ring-ring"
-          placeholder="Angry Dwarf"
+          placeholder="Accounting Steward"
         />
       </label>
     </div>
