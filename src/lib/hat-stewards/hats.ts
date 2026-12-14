@@ -17,12 +17,12 @@ import {
   type HatRoleDetails,
 } from "@/lib/hat-stewards/hat-metadata";
 
-const DEFAULT_TREE_ID = 92;
+const DEFAULT_TREE_ID = 1822;
 const DEFAULT_CHAIN_ID = 100;
 const DEFAULT_HATS_APP_BASE_URL = "https://app.hatsprotocol.xyz";
 const DEFAULT_HATS_API_URL =
   "https://hats-api-production.up.railway.app/graphql";
-const DEFAULT_IPFS_GATEWAY_URL = "https://ipfs.io/ipfs";
+const DEFAULT_IPFS_GATEWAY_URL = "https://ipfs.filebase.io/ipfs";
 const HATS_REQUEST_TIMEOUT_MS = 10_000;
 const HATS_PAGE_SIZE = 100;
 const HATS_MAX_PAGES = 100;
@@ -196,7 +196,7 @@ function getHatsApiUrl() {
 }
 
 function getIpfsGatewayUrl() {
-  return process.env.HATS_IPFS_GATEWAY_URL ?? DEFAULT_IPFS_GATEWAY_URL;
+  return process.env.HATS_IPFS_GATEWAY_URL?.trim() || DEFAULT_IPFS_GATEWAY_URL;
 }
 
 function getIpfsMetadataUrl(uri: string) {

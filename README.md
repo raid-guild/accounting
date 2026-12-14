@@ -45,7 +45,7 @@ payment, signature, privacy, and provenance metadata is published at
 ## Permissions
 
 - Member access is wallet-gated through SIWE and current RaidGuild DAO shares.
-- Admin/write access is derived from Angry Dwarf Hat ownership.
+- Admin/write access is derived from Accounting Steward Hat ownership.
 - Cleric access is database-managed by admins and is limited to raid-oriented
   accounting workflows.
 - Portfolio and published report views are read-only for authorized users.
@@ -171,8 +171,8 @@ The app targets Neon in production. At runtime it uses Neon HTTP for Neon URLs a
 
 RaidGuild member access is checked with `DAO_SHARE_TOKEN_ADDRESS`, the DAOhaus/Baal ERC-20 shares token. `DAO_SHARE_THRESHOLD` is written as a human share amount such as `100`.
 `HATS_CONTRACT_ADDRESS` is the Hats Protocol contract address used for hats-based permissions, formatted as a `0x`-prefixed EVM address. Use the deployed Hats contract for the target network, or a local test contract address for local chain testing.
-`ANGRY_DWARF_HAT_ID` can be provided as a decimal or hex string and requires `HATS_CONTRACT_ADDRESS` to function.
-`HATS_SUBGRAPH_URL` enables the Hat Stewards admin picker and role metadata. `HATS_SUBGRAPH_AUTH_TOKEN` is optional and is sent as an `Authorization: Bearer ...` header for private or API-keyed subgraphs. `HAT_STEWARDS_TREE_ID` defaults to `92` for the RaidGuild tree, and `HAT_STEWARDS_CHAIN_ID` defaults to `100` for Gnosis. `HATS_API_URL` defaults to the public Hats API used to resolve live module authorities. `HATS_IPFS_GATEWAY_URL` defaults to `https://ipfs.io/ipfs` and is used to resolve Hat metadata names, authorities, and responsibilities.
+`ANGRY_DWARF_HAT_ID` is the Hat that grants admin access. It should be set to the Accounting Steward Hat (`1822.6`), which replaced the Angry Dwarf Hat; the variable keeps its original name so existing deployments continue to work. Provide the full Hat ID as a decimal or hex string, not the dotted ID. It requires `HATS_CONTRACT_ADDRESS` to function.
+`HATS_SUBGRAPH_URL` enables the Hat Stewards admin picker and role metadata. `HATS_SUBGRAPH_AUTH_TOKEN` is optional and is sent as an `Authorization: Bearer ...` header for private or API-keyed subgraphs. `HAT_STEWARDS_TREE_ID` defaults to `1822` for the RaidGuild tree, and `HAT_STEWARDS_CHAIN_ID` defaults to `100` for Gnosis. `HATS_API_URL` defaults to the public Hats API used to resolve live module authorities. `HATS_IPFS_GATEWAY_URL` defaults to `https://ipfs.filebase.io/ipfs` and is used to resolve Hat metadata names, authorities, and responsibilities. The default is a public, rate-limited gateway; point the variable at a dedicated gateway if one becomes available.
 `SUPERFLUID_SUBGRAPH_URL` defaults to Superfluid's public Gnosis endpoint and powers Hat Steward incoming streams, claimable balances, and lifetime streamed-in totals.
 
 `X402_ACCOUNTING_ENDPOINT_PRICE` sets the universal price for every paid
